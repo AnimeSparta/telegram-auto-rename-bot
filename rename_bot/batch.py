@@ -62,7 +62,7 @@ def validate_format(fmt: str) -> str:
     if len(fmt) > _MAX_FORMAT_LENGTH:
         raise InvalidFormat("The format is too long. Use a shorter format.")
     if "/" in fmt or "\\" in fmt:
-        raise InvalidFormat("The format cannot contain / or \\ (a folder path).")
+        raise InvalidFormat("The format cannot contain / or \\.")
 
     formatter = string.Formatter()
     try:
@@ -142,11 +142,11 @@ def build_batch_names(fmt: str, original_names: list[str]) -> list[str]:
         raise InvalidFormat("Add at least one file first.")
 
     names: list[str] = []
-    used_stems: set[str] = set()
+    used: set[str] = set()
     for index, original_name in enumerate(original_names, start=1):
         episode = extract_episode(original_name)
         if episode is None:
             episode = index
         name = _name_for_episode(fmt, episode, original_name)
-        names.append(_unique_name(name, used_stems))
+        names.append(_unique_name(name, used))
     return names
