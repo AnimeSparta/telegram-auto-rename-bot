@@ -1,0 +1,19 @@
+services:
+  - type: worker
+    name: telegram-auto-rename-bot
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: TELEGRAM_API_ID
+        sync: false
+      - key: TELEGRAM_API_HASH
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: MAX_FILE_SIZE_MB
+        value: "2000"
+      - key: ALLOWED_USER_IDS
+        value: ""

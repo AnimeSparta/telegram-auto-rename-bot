@@ -71,6 +71,66 @@ docker run --rm --env-file .env telegram-auto-rename-bot
 
 The container needs enough temporary disk space for the files it renames.
 
+## Deploy to a cloud platform
+
+The bot runs as a background worker. It does not open an HTTP port.
+
+All platforms use the same settings: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN`. Set them as environment variables or secrets in the platform dashboard. Do not commit them.
+
+### Heroku
+
+The repo has `Procfile`, `.python-version` and `app.json`.
+
+1. Create an app in the Heroku Dashboard and connect this GitHub repo. Or use the CLI:
+
+   ```bash
+   heroku login
+   heroku create your-bot-name
+   heroku config:set TELEGRAM_API_ID=... TELEGRAM_API_HASH=... TELEGRAM_BOT_TOKEN=...
+   git push heroku main
+   ```
+
+2. Turn on the worker dyno. The `app.json` file does this when you create the app from the Heroku Dashboard. For a CLI app, run:
+
+   ```bash
+   heroku ps:scale worker=1
+   ```
+
+3. Check the logs:
+
+   ```bash
+   heroku logs --tail
+   ```
+
+Heroku has no free dynos. The `app.json` file uses one `basic` worker dyno. Edit the size if you need more disk or memory.
+
+### Render
+
+The repo has `render.yaml` for a Background Worker.
+
+1. In the Render Dashboard, choose **New > Blueprint** and select this repository.
+2. Enter `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN` when Render asks for them.
+3. Apply the blueprint. Render builds and starts the worker.
+
+To set it up by hand, create a **Background Worker** with build command `pip install -r requirements.txt` and start command `python bot.py`. Add the same environment variables.
+
+### Koyeb
+
+The repo has a `Dockerfile` and a `Procfile`.
+
+1. In the Koyeb Dashboard, create a service and connect this GitHub repo.
+2. Set the service type to **Worker**.
+3. Choose the **Dockerfile** builder, or use the **Buildpack** builder and set the run command to `python bot.py`.
+4. Add `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN` as environment variables.
+5. Deploy the service. Do not expose a port.
+
+### Notes for cloud platforms
+
+- Use only one worker instance. Two copies with the same bot token conflict.
+- The bot stores open batches in memory. A restart or redeploy clears them.
+- Renaming uses temporary disk space in `/tmp`. The disk is temporary on all these platforms. For files near 2000 MB, choose an instance or dyno with enough disk. You can also set `MAX_FILE_SIZE_MB` to a lower value.
+- The repo is private. Connect your GitHub account to the platform so it can read the repo.
+
 ## Use
 
 Use the bot in a private chat.
