@@ -7,6 +7,20 @@ import unicodedata
 MAX_FILENAME_BYTES = 255
 _MAX_EXTENSION_LENGTH = 15
 
+# Extensions that are clear enough to treat as a chosen extension in a batch format.
+# Other endings, such as ".1080p" or ".S01E01", get the old file extension added.
+KNOWN_EXTENSIONS = frozenset(
+    {
+        "mkv", "mp4", "avi", "mov", "wmv", "flv", "webm", "m4v", "mpg", "mpeg",
+        "ts", "m2ts", "3gp", "ogv", "rmvb", "mp3", "m4a", "aac", "flac", "wav",
+        "ogg", "opus", "wma", "ape", "mka", "srt", "ass", "ssa", "vtt", "sub",
+        "idx", "sup", "pdf", "txt", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "epub", "mobi", "cbz", "cbr", "zip", "rar", "7z", "tar", "gz", "bz2",
+        "xz", "iso", "apk", "exe", "msi", "bin", "json", "csv", "xml", "jpg",
+        "jpeg", "png", "gif", "webp", "bmp", "tiff", "svg",
+    }
+)
+
 
 class InvalidFileName(ValueError):
     """Raised when the user's new file name cannot be used."""
@@ -28,8 +42,14 @@ def temp_extension(name: str) -> str:
     return original_extension(name)
 
 
-def prepare_file_name(raw_name: str, original_name: str) -> str:
-    """Turn user input into a safe file name, keeping the old extension if needed."""
+def has_known_extension(name: str) -> bool:
+    """Return True when the name ends with a common file extension."""
+    extension = os.path.splitext(name.rstrip(". "))[1].lower().lstrip(".")
+    return extension in KNOWN_EXTENSIONS
+
+
+def clean_file_name(raw_name: str) -> str:
+    """Clean user input and return a safe base file name."""
     if not isinstance(raw_name, str):
         raise InvalidFileName("Send the new name as text.")
 
@@ -48,10 +68,20 @@ def prepare_file_name(raw_name: str, original_name: str) -> str:
     if not name or name in {".", ".."}:
         raise InvalidFileName("That is not a valid file name.")
 
-    if not os.path.splitext(name)[1]:
-        name += original_extension(original_name)
+    return name
 
+
+def ensure_valid_length(name: str) -> None:
     if len(name.encode("utf-8")) > MAX_FILENAME_BYTES:
         raise InvalidFileName("The file name is too long. Shorten it and try again.")
 
+
+def prepare_file_name(raw_name: str, original_name: str) -> str:
+    """Turn user input into a safe file name, keeping the old extension if needed."""
+    name = clean_file_name(raw_name)
+
+    if not os.path.splitext(name)[1]:
+        name += original_extension(original_name)
+
+    ensure_valid_length(name)
     return name
