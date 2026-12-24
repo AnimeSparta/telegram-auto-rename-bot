@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import os
+import re
+import unicodedata
+
+MAX_FILENAME_BYTES = 255
+_MAX_EXTENSION_LENGTH = 15
+
+
+class InvalidFileName(ValueError):
+    """Raised when the user's new file name cannot be used."""
+
+
+def original_extension(name: str) -> str:
+    """Return a simple, safe extension such as '.mkv', or an empty string."""
+    base = re.split(r"[/\\]", name.strip())[-1].strip()
+    extension = os.path.splitext(base)[1]
+    if not extension or len(extension) > _MAX_EXTENSION_LENGTH + 1:
+        return ""
+    if not re.fullmatch(r"\.[A-Za-z0-9]+", extension):
+        return ""
+    return extension
+
+
+def temp_extension(name: str) -> str:
+    """Return the extension to use for the temporary download file."""
+    return original_extension(name)
+
+
+def prepare_file_name(raw_name: str, original_name: str) -> str:
+    """Turn user input into a safe file name, keeping the old extension if needed."""
+    if not isinstance(raw_name, str):
+        raise InvalidFileName("Send the new name as text.")
+
+    name = unicodedata.normalize("NFC", raw_name).strip()
+    if not name:
+        raise InvalidFileName("The file name cannot be empty.")
+
+    # Keep only the last path part. This removes folder paths from the name.
+    name = re.split(r"[/\\]", name)[-1]
+    # Remove non-whitespace control characters. Whitespace controls become spaces.
+    name = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", name)
+    name = re.sub(r"\s+", " ", name).strip()
+    # Windows does not allow names that end with a dot or a space.
+    name = name.rstrip(". ")
+
+    if not name or name in {".", ".."}:
+        raise InvalidFileName("That is not a valid file name.")
+
+    if not os.path.splitext(name)[1]:
+        name += original_extension(original_name)
+
+    if len(name.encode("utf-8")) > MAX_FILENAME_BYTES:
+        raise InvalidFileName("The file name is too long. Shorten it and try again.")
+
+    return name
