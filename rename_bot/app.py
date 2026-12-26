@@ -173,6 +173,8 @@ async def _download_and_send(
         downloaded = await client.download_media(source, file_name=download_path)
         if not downloaded or not os.path.isfile(str(downloaded)):
             raise RenameFailed("The download failed. Send the file again.")
+        if os.path.getsize(str(downloaded)) == 0:
+            raise RenameFailed("The download failed. Send the file again.")
 
         caption = str(source.caption) if source.caption else ""
         caption_entities = (
@@ -261,6 +263,7 @@ def create_app(settings: Settings) -> Client:
         api_hash=settings.api_hash,
         bot_token=settings.bot_token,
         in_memory=True,
+        timeout=60,
     )
     queue = PendingQueue()
     batches = BatchStore()
@@ -373,7 +376,7 @@ def create_app(settings: Settings) -> Client:
             file_word = "file" if total == 1 else "files"
             status = await format_message.reply_text(f"Renaming {total} {file_word}...")
         except Exception:
-            log.exception("Could not send the batch status for user %s.", user_id)
+            log.exception("Could not send the batch status for user %s", user_id)
 
         # Start with the first files and keep the rest in a queue.
         work: asyncio.Queue[tuple[int, BatchFile, str]] = asyncio.Queue()
