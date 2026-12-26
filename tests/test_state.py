@@ -2,40 +2,86 @@ import unittest
 
 from rename_bot.state import (
     COLLECTING,
+    MAX_ACTIVE_FILES,
     WAITING_FORMAT,
     BatchFile,
     BatchStore,
     PendingFile,
-    PendingStore,
+    PendingQueue,
 )
 
 
-class PendingStoreTests(unittest.TestCase):
+def _waiting(message_id: int, name: str = "old.txt") -> PendingFile:
+    return PendingFile(
+        chat_id=10, message_id=message_id, prompt_message_id=None, original_name=name
+    )
+
+
+class PendingQueueTests(unittest.TestCase):
     def setUp(self):
-        self.store = PendingStore()
-        self.pending = PendingFile(
-            chat_id=10, message_id=20, prompt_message_id=30, original_name="old.txt"
-        )
+        self.queue = PendingQueue()
 
-    def test_set_get_and_pop(self):
-        self.store.set(1, self.pending)
-        self.assertEqual(self.store.get(1), self.pending)
-        self.assertEqual(self.store.pop(1), self.pending)
-        self.assertIsNone(self.store.get(1))
+    def _fill_active(self):
+        first = _waiting(20)
+        second = _waiting(21)
+        self.queue.add(1, first)
+        self.queue.add(1, second)
+        first = self.queue.set_prompt(1, first, 30)
+        second = self.queue.set_prompt(1, second, 31)
+        return first, second
 
-    def test_pop_if_keeps_a_newer_file(self):
-        self.store.set(1, self.pending)
-        newer = PendingFile(
-            chat_id=10, message_id=21, prompt_message_id=31, original_name="new.txt"
-        )
-        self.store.set(1, newer)
-        self.assertIsNone(self.store.pop_if(1, self.pending))
-        self.assertEqual(self.store.get(1), newer)
+    def test_prompts_only_two_files_at_a_time(self):
+        first = _waiting(20)
+        second = _waiting(21)
+        third = _waiting(22)
+        for item in (first, second, third):
+            self.queue.add(1, item)
 
-    def test_pop_if_removes_matching_file(self):
-        self.store.set(1, self.pending)
-        self.assertEqual(self.store.pop_if(1, self.pending), self.pending)
-        self.assertIsNone(self.store.get(1))
+        self.assertEqual(self.queue.next_for_prompt(1), first)
+        self.assertEqual(self.queue.set_prompt(1, first, 30).prompt_message_id, 30)
+        self.assertEqual(self.queue.next_for_prompt(1), second)
+        self.assertEqual(self.queue.set_prompt(1, second, 31).prompt_message_id, 31)
+        self.assertIsNone(self.queue.next_for_prompt(1))
+        self.assertEqual(len(self.queue.items(1)), 3)
+
+    def test_next_file_gets_a_prompt_after_one_finishes(self):
+        first, second = self._fill_active()
+        third = _waiting(22)
+        self.queue.add(1, third)
+        self.assertEqual(self.queue.pop_if(1, first), first)
+        self.assertEqual(self.queue.next_for_prompt(1), third)
+
+    def test_find_by_prompt_and_oldest_active(self):
+        first, second = self._fill_active()
+        self.assertEqual(self.queue.find_by_prompt(1, 31), second)
+        self.assertIsNone(self.queue.find_by_prompt(1, 99))
+        self.assertIsNone(self.queue.find_by_prompt(1, None))
+        self.assertEqual(self.queue.oldest_active(1), first)
+
+    def test_pop_if_removes_matching_file_only(self):
+        first, second = self._fill_active()
+        self.assertIsNone(self.queue.pop_if(1, _waiting(99)))
+        self.assertEqual(self.queue.items(1), (first, second))
+        self.assertEqual(self.queue.pop_if(1, first), first)
+        self.assertEqual(self.queue.items(1), (second,))
+
+    def test_clear_removes_all_files(self):
+        first, second = self._fill_active()
+        self.assertEqual(self.queue.clear(1), (first, second))
+        self.assertFalse(self.queue.has_files(1))
+        self.assertIsNone(self.queue.oldest_active(1))
+
+    def test_limit_can_be_changed(self):
+        queue = PendingQueue(limit=1)
+        first = _waiting(20)
+        second = _waiting(21)
+        queue.add(1, first)
+        queue.add(1, second)
+        queue.set_prompt(1, first, 30)
+        self.assertIsNone(queue.next_for_prompt(1))
+
+    def test_default_limit_is_two(self):
+        self.assertEqual(MAX_ACTIVE_FILES, 2)
 
 
 class BatchStoreTests(unittest.TestCase):
