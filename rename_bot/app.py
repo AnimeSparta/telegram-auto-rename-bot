@@ -16,7 +16,12 @@ from pyrogram.types import ForceReply, Message
 from .access import AccessStore
 from .batch import InvalidFormat, build_batch_names
 from .config import ConfigError, Settings, load_settings
-from .filenames import InvalidFileName, prepare_file_name, temp_extension
+from .filenames import (
+    InvalidFileName,
+    caption_for_rename,
+    prepare_file_name,
+    temp_extension,
+)
 from .state import (
     COLLECTING,
     MAX_ACTIVE_FILES,
@@ -27,6 +32,7 @@ from .state import (
     PendingFile,
     PendingQueue,
 )
+from .thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailStore
 
 log = logging.getLogger(__name__)
 
@@ -105,9 +111,15 @@ def _help_text(max_mb: int, is_owner: bool = False) -> str:
         "3. Send a format with {episode}, for example: My Show S01E{episode:02}.\n"
         "4. I rename each file by its episode number.\n\n"
         "If a new name has no extension, I keep the old one.\n"
-        "I keep the caption. The original files stay in the chat.\n\n"
+        "I keep the caption. If the caption shows the old file name, "
+        "I change it to the new name.\n"
+        "The original files stay in the chat.\n\n"
+        "Thumbnail:\n"
+        "Send a photo with /thumb as the caption. Or reply /thumb to a photo.\n"
+        "I add this thumbnail to each file I rename.\n"
+        "Send /delthumb to remove it.\n\n"
         f"Maximum file size: {max_mb} MB per file.\n"
-        "Commands: /batch, /done, /cancel, /help."
+        "Commands: /batch, /done, /cancel, /thumb, /delthumb, /help."
     )
     if is_owner:
         text += (
@@ -295,6 +307,7 @@ async def _download_and_send(
     chat_id: int,
     board: _ProgressBoard,
     key: str,
+    thumbnail_path: str | None = None,
 ) -> None:
     shown_name = _short_name(final_name, 48)
     with tempfile.TemporaryDirectory(prefix="tg-rename-") as temp_dir:
@@ -338,17 +351,23 @@ async def _download_and_send(
         if downloaded is None:
             raise RenameFailed("The download failed. Send the file again.")
 
-        caption = str(source.caption) if source.caption else ""
-        caption_entities = (
-            getattr(source, "caption_entities", None)
-            or getattr(source.caption, "entities", None)
-            or None
+        original_caption = str(source.caption) if source.caption else ""
+        caption, caption_changed = caption_for_rename(
+            original_caption, original_name, final_name
         )
+        caption_entities = None
+        if caption and not caption_changed:
+            caption_entities = (
+                getattr(source, "caption_entities", None)
+                or getattr(source.caption, "entities", None)
+                or None
+            )
         common = {
             "chat_id": chat_id,
             "caption": caption,
             "caption_entities": caption_entities,
             "file_name": final_name,
+            "thumb": thumbnail_path,
             "reply_to_message_id": source.id,
             "progress": _progress_callback(board, key, "Uploading", shown_name),
         }
@@ -432,6 +451,7 @@ def create_app(settings: Settings) -> Client:
     locks = _UserLocks()
     active_renames = _ActiveRenames()
     access = AccessStore(settings.owner_id, settings.access_file)
+    thumbs = ThumbnailStore(settings.thumbnail_dir)
     help_text = _help_text(settings.max_file_size_mb)
     owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
 
@@ -494,6 +514,7 @@ def create_app(settings: Settings) -> Client:
                     chat_id,
                     board,
                     "file",
+                    thumbnail_path=thumbs.path_for(user_id),
                 )
             except FloodWait as exc:
                 log.warning(
@@ -588,6 +609,7 @@ def create_app(settings: Settings) -> Client:
                         chat_id,
                         board,
                         key,
+                        thumbnail_path=thumbs.path_for(user_id),
                     )
                     renamed += 1
                 except FloodWait as exc:
@@ -707,6 +729,68 @@ def create_app(settings: Settings) -> Client:
                 else:
                     replies.append(f"{target} does not have access.")
         await message.reply_text("\n".join(replies))
+
+    @app.on_message(filters.command(["thumb", "delthumb"]) & filters.private)
+    async def manage_thumbnail(client: Client, message: Message) -> None:
+        if not await is_allowed(message):
+            return
+        user_id = message.from_user.id
+        command = message.command[0].lower() if message.command else ""
+        if command == "delthumb":
+            if thumbs.remove(user_id):
+                await message.reply_text("Thumbnail removed.")
+            else:
+                await message.reply_text("You have no thumbnail set.")
+            return
+
+        photo_message = message
+        if getattr(photo_message, "photo", None) is None:
+            photo_message = getattr(message, "reply_to_message", None)
+        if photo_message is None or getattr(photo_message, "photo", None) is None:
+            if thumbs.has(user_id):
+                text = "Your thumbnail is set. All renamed files use it."
+            else:
+                text = "You have no thumbnail set."
+            text += (
+                "\n\nTo set a thumbnail, send a photo with /thumb as the caption. "
+                "Or reply /thumb to a photo.\n"
+                "Use a small photo. The file must be 200 KB or less.\n"
+                "To remove the thumbnail, send /delthumb."
+            )
+            await message.reply_text(text)
+            return
+
+        with tempfile.TemporaryDirectory(prefix="tg-thumb-") as temp_dir:
+            target = os.path.join(temp_dir, "thumb.jpg")
+            try:
+                downloaded = await client.download_media(
+                    photo_message, file_name=target
+                )
+            except Exception:
+                log.exception("Could not download a thumbnail for user %s.", user_id)
+                downloaded = None
+            size = 0
+            if downloaded and os.path.isfile(str(downloaded)):
+                size = os.path.getsize(str(downloaded))
+            if size == 0:
+                await message.reply_text(
+                    "I could not download this photo. Send it again."
+                )
+                return
+            if size > MAX_THUMBNAIL_BYTES:
+                await message.reply_text(
+                    "This photo is too large for a thumbnail. "
+                    "Send a smaller photo (200 KB or less)."
+                )
+                return
+            saved = thumbs.save(user_id, str(downloaded))
+        if not saved:
+            await message.reply_text("I could not save the thumbnail. Try again.")
+            return
+        await message.reply_text(
+            "Thumbnail saved. I will add it to each renamed file.\n"
+            "Send /delthumb to remove it."
+        )
 
     @app.on_message(filters.command("batch") & filters.private)
     async def start_batch(client: Client, message: Message) -> None:
