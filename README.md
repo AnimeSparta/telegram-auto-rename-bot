@@ -74,7 +74,7 @@ The container needs enough temporary disk space for the files it renames.
 
 ## Deploy to a cloud platform
 
-The bot runs as a background worker. It does not open an HTTP port.
+The bot runs as a background worker and does not need an HTTP port. If you deploy it as a Web Service (for example on Render), the bot also starts a small health server on the `PORT` variable that the host sets. It answers `GET /` with `200 ok`. Workers skip this server.
 
 All platforms use the same settings: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN` and `OWNER_ID`. Set them as environment variables or secrets in the platform dashboard. Do not commit them.
 
@@ -114,6 +114,8 @@ The repo has `render.yaml` for a Background Worker.
 3. Apply the blueprint. Render builds and starts the worker.
 
 To set it up by hand, create a **Background Worker** with build command `pip install -r requirements.txt` and start command `python bot.py`. Add the same environment variables.
+
+You can also create a **Web Service** with the same settings. Render sets `PORT` for you and the health server answers it. Render Web Services on the free plan sleep after 15 minutes without traffic, and then the bot goes offline. Use a Background Worker or a paid Web Service to keep the bot online.
 
 ### Koyeb
 

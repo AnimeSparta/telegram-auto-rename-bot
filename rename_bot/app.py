@@ -4,7 +4,9 @@ import asyncio
 import logging
 import os
 import tempfile
+import threading
 from collections import defaultdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from pyrogram import Client, filters
 from pyrogram.errors import FloodWait
@@ -371,7 +373,7 @@ def create_app(settings: Settings) -> Client:
             file_word = "file" if total == 1 else "files"
             status = await format_message.reply_text(f"Renaming {total} {file_word}...")
         except Exception:
-            log.exception("Could not send the batch status for user %s", user_id)
+            log.exception("Could not send the batch status for user %s.", user_id)
 
         # Start with the first files and keep the rest in a queue.
         work: asyncio.Queue[tuple[int, BatchFile, str]] = asyncio.Queue()
@@ -763,6 +765,45 @@ def create_app(settings: Settings) -> Client:
     return app
 
 
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = b"ok"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        log.debug("Health check: " + format, *args)
+
+
+def _start_health_server() -> ThreadingHTTPServer | None:
+    """Listen on PORT for web hosts that need an open HTTP port."""
+    raw_port = os.getenv("PORT", "").strip()
+    if not raw_port:
+        return None
+    try:
+        port = int(raw_port)
+    except ValueError:
+        log.warning("PORT is not a number: %r. Health server is off.", raw_port)
+        return None
+    if not 1 <= port <= 65535:
+        log.warning("PORT is out of range: %s. Health server is off.", port)
+        return None
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, name="health", daemon=True)
+    thread.start()
+    log.info("Health check server is on port %s.", port)
+    return server
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO,
@@ -775,6 +816,7 @@ def main() -> None:
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
 
+    _start_health_server()
     app = create_app(settings)
     log.info("Starting Telegram auto rename bot...")
     app.run()
