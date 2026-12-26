@@ -363,7 +363,6 @@ def create_app(settings: Settings) -> Client:
         api_hash=settings.api_hash,
         bot_token=settings.bot_token,
         in_memory=True,
-        timeout=60,
     )
     queue = PendingQueue()
     batches = BatchStore()
