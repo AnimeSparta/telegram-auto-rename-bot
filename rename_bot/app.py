@@ -144,7 +144,7 @@ def _progress_bar(percent: int, width: int = 10) -> str:
 class _ProgressBoard:
     """Shows download and upload progress in one status message."""
 
-    throttle_seconds = 3.0
+    throttle_seconds = 1.5
 
     def __init__(self, status: Message | None = None, header: str = "") -> None:
         self._status = status
@@ -162,10 +162,11 @@ class _ProgressBoard:
         await self._push(force=True)
 
     async def update(self, key: str, line: str, force: bool = False) -> None:
-        if self._lines.get(key) == line:
+        first = key not in self._lines
+        if not first and self._lines.get(key) == line:
             return
         self._lines[key] = line
-        await self._push(force=force)
+        await self._push(force=force or first)
 
     async def clear(self, key: str) -> None:
         if key in self._lines:
@@ -197,21 +198,29 @@ class _ProgressBoard:
 def _progress_callback(
     board: _ProgressBoard, key: str, action: str, name: str
 ):
+    state = {"started": False}
+
     async def progress(current: int, total: int) -> None:
-        current = int(current or 0)
-        total = int(total or 0)
-        if total > 0:
-            percent = min(100, current * 100 // total)
-            line = (
-                f"{action} {name}\n"
-                f"{_progress_bar(percent)} {percent}% "
-                f"({_format_size(current)} / {_format_size(total)})"
-            )
-            done = current >= total
-        else:
-            line = f"{action} {name} ({_format_size(current)})"
-            done = False
-        await board.update(key, line, force=done)
+        try:
+            current = int(current or 0)
+            total = int(total or 0)
+            if total > 0:
+                percent = min(100, current * 100 // total)
+                line = (
+                    f"{action} {name}\n"
+                    f"{_progress_bar(percent)} {percent}% "
+                    f"({_format_size(current)} / {_format_size(total)})"
+                )
+                done = current >= total
+            else:
+                line = f"{action} {name} ({_format_size(current)})"
+                done = False
+            first = not state["started"]
+            state["started"] = True
+            # Show the first update at once, then follow the timer.
+            await board.update(key, line, force=first or done)
+        except Exception:
+            log.debug("Could not update the progress bar.", exc_info=True)
 
     return progress
 
@@ -265,6 +274,7 @@ async def _download_and_send(
         download_path = os.path.join(
             temp_dir, "source" + temp_extension(original_name)
         )
+        await board.update(key, f"Downloading {shown_name}...", force=True)
         downloaded = await client.download_media(
             source,
             file_name=download_path,
@@ -330,7 +340,7 @@ async def _edit_status(status: Message | None, text: str) -> None:
     try:
         await status.edit_text(text)
     except Exception:
-        log.debug("Could not edit the status message.", exc_info=True)
+        log.warning("Could not edit the status message.", exc_info=True)
 
 
 async def _replace_status(message: Message, status: Message | None, text: str) -> None:
