@@ -14,7 +14,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Removes folder paths and unsafe characters from names.
 - Works in private chats.
 - Handles files up to 2000 MB each. You can set a lower limit.
-- Optional user allowlist.
+- Private by default: only the owner can use the bot. The owner can give access to other users with `/allow` and remove it with `/deny`.
 - No database. Open batches, queued files and pending files are kept in memory.
 
 ## Requirements
@@ -51,7 +51,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
    cp .env.example .env
    ```
 
-   Open `.env` and fill in `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN`.
+   Open `.env` and fill in `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN` and `OWNER_ID`. `OWNER_ID` is your Telegram user ID. To find it, send a message to the bot; the bot shows your ID in its reply.
 
 6. Start the bot:
 
@@ -76,7 +76,7 @@ The container needs enough temporary disk space for the files it renames.
 
 The bot runs as a background worker. It does not open an HTTP port.
 
-All platforms use the same settings: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN`. Set them as environment variables or secrets in the platform dashboard. Do not commit them.
+All platforms use the same settings: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN` and `OWNER_ID`. Set them as environment variables or secrets in the platform dashboard. Do not commit them.
 
 ### Heroku
 
@@ -87,7 +87,7 @@ The repo has `Procfile`, `.python-version` and `app.json`.
    ```bash
    heroku login
    heroku create your-bot-name
-   heroku config:set TELEGRAM_API_ID=... TELEGRAM_API_HASH=... TELEGRAM_BOT_TOKEN=...
+   heroku config:set TELEGRAM_API_ID=... TELEGRAM_API_HASH=... TELEGRAM_BOT_TOKEN=... OWNER_ID=...
    git push heroku main
    ```
 
@@ -110,7 +110,7 @@ Heroku has no free dynos. The `app.json` file uses one `basic` worker dyno. Edit
 The repo has `render.yaml` for a Background Worker.
 
 1. In the Render Dashboard, choose **New > Blueprint** and select this repository.
-2. Enter `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN` when Render asks for them.
+2. Enter `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN` and `OWNER_ID` when Render asks for them.
 3. Apply the blueprint. Render builds and starts the worker.
 
 To set it up by hand, create a **Background Worker** with build command `pip install -r requirements.txt` and start command `python bot.py`. Add the same environment variables.
@@ -122,13 +122,14 @@ The repo has a `Dockerfile` and a `Procfile`.
 1. In the Koyeb Dashboard, create a service and connect this GitHub repo.
 2. Set the service type to **Worker**.
 3. Choose the **Dockerfile** builder, or use the **Buildpack** builder and set the run command to `python bot.py`.
-4. Add `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and `TELEGRAM_BOT_TOKEN` as environment variables.
+4. Add `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN` and `OWNER_ID` as environment variables.
 5. Deploy the service. Do not expose a port.
 
 ### Notes for cloud platforms
 
 - Use only one worker instance. Two copies with the same bot token conflict.
 - The bot stores open batches in memory. A restart or redeploy clears them.
+- The owner can give access to other users with `/allow`. The bot saves this list in `data/allowed_users.json`. On cloud platforms the disk is temporary, so the list can clear after a redeploy. To keep the list, set `ACCESS_FILE` to a path on a persistent disk.
 - Renaming uses temporary disk space in `/tmp`. The disk is temporary on all these platforms. For files near 2000 MB, choose an instance or dyno with enough disk. You can also set `MAX_FILE_SIZE_MB` to a lower value.
 - The repo is private. Connect your GitHub account to the platform so it can read the repo.
 
@@ -181,6 +182,9 @@ The original files stay in the chat. Delete them yourself if you do not need the
 | `/batch` | Start a new batch and clear the old one. |
 | `/done` | Finish adding files to the batch and ask for the naming format. |
 | `/cancel` | Stop the current rename or clear the open batch. |
+| `/allow USER_ID` | Owner only. Give a user access to the bot. |
+| `/deny USER_ID` | Owner only. Remove a user's access. |
+| `/users` | Owner only. Show who can use the bot. |
 
 ## Configuration
 
@@ -190,7 +194,8 @@ The original files stay in the chat. Delete them yourself if you do not need the
 | `TELEGRAM_API_HASH` | Yes | - | API hash from my.telegram.org. |
 | `TELEGRAM_BOT_TOKEN` | Yes | - | Bot token from @BotFather. |
 | `MAX_FILE_SIZE_MB` | No | `2000` | Maximum file size in MB for each file. Allowed range: 1 to 2000. |
-| `ALLOWED_USER_IDS` | No | empty | Comma-separated Telegram user IDs that may use the bot. Empty means everyone. |
+| `OWNER_ID` | Yes | - | Your Telegram user ID. The owner always has access and can allow other users. |
+| `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
 
 ## Limits and notes
 
@@ -201,17 +206,19 @@ The original files stay in the chat. Delete them yourself if you do not need the
 - Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
+- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access.
 
 ## Project layout
 
 ```text
 bot.py                  Entry point
+rename_bot/access.py    Owner and allowed-user list
 rename_bot/app.py       Telegram handlers and single/batch rename flow
 rename_bot/batch.py     Episode number reading and naming format logic
 rename_bot/config.py    Environment settings
 rename_bot/filenames.py File name checks and cleanup
 rename_bot/state.py     Pending file queue and batch state
-tests/                  Unit tests for file names, batch naming and state
+tests/                  Unit tests for file names, batch naming, state and access
 ```
 
 Run the tests with:
@@ -224,4 +231,4 @@ python -m unittest discover -s tests -v
 
 - Do not share your bot token or API hash.
 - `.env` and session files are excluded from Git.
-- Set `ALLOWED_USER_IDS` if you want only selected people to use the bot.
+- Set `OWNER_ID` to lock the bot to you. Use `/allow` to share it with other people.
