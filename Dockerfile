@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY bot.py ./
 COPY rename_bot ./rename_bot
 
-RUN useradd --create-home appuser
+RUN useradd --create-home appuser && mkdir -p /app/data && chown appuser:appuser /app/data
 USER appuser
 
 CMD ["python", "bot.py"]

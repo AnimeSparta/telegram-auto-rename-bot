@@ -12,13 +12,17 @@ class ConfigError(ValueError):
     """Raised when the environment configuration is missing or invalid."""
 
 
+DEFAULT_ACCESS_FILE = "data/allowed_users.json"
+
+
 @dataclass(frozen=True)
 class Settings:
     api_id: int
     api_hash: str
     bot_token: str
+    owner_id: int
     max_file_size_mb: int = 2000
-    allowed_user_ids: frozenset[int] = frozenset()
+    access_file: str = DEFAULT_ACCESS_FILE
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -50,6 +54,14 @@ def load_settings() -> Settings:
     api_hash = _required("TELEGRAM_API_HASH")
     bot_token = _required("TELEGRAM_BOT_TOKEN")
 
+    raw_owner_id = _required("OWNER_ID")
+    try:
+        owner_id = int(raw_owner_id)
+    except ValueError as exc:
+        raise ConfigError("OWNER_ID must be a number.") from exc
+    if owner_id <= 0:
+        raise ConfigError("OWNER_ID must be a positive number.")
+
     raw_max_mb = os.getenv("MAX_FILE_SIZE_MB", str(MAX_TELEGRAM_BOT_FILE_MB)).strip()
     try:
         max_file_size_mb = int(raw_max_mb)
@@ -60,27 +72,15 @@ def load_settings() -> Settings:
             f"MAX_FILE_SIZE_MB must be between 1 and {MAX_TELEGRAM_BOT_FILE_MB}."
         )
 
-    allowed_user_ids: set[int] = set()
-    raw_allowed = os.getenv("ALLOWED_USER_IDS", "").strip()
-    if raw_allowed:
-        for part in raw_allowed.split(","):
-            value = part.strip()
-            if not value:
-                continue
-            try:
-                user_id = int(value)
-            except ValueError as exc:
-                raise ConfigError(
-                    "ALLOWED_USER_IDS must be a comma-separated list of numbers."
-                ) from exc
-            if user_id <= 0:
-                raise ConfigError("Each ID in ALLOWED_USER_IDS must be a positive number.")
-            allowed_user_ids.add(user_id)
+    access_file = os.getenv("ACCESS_FILE", DEFAULT_ACCESS_FILE).strip()
+    if not access_file:
+        access_file = DEFAULT_ACCESS_FILE
 
     return Settings(
         api_id=api_id,
         api_hash=api_hash,
         bot_token=bot_token,
+        owner_id=owner_id,
         max_file_size_mb=max_file_size_mb,
-        allowed_user_ids=frozenset(allowed_user_ids),
+        access_file=access_file,
     )

@@ -16,14 +16,13 @@
       "description": "Bot token from @BotFather",
       "required": true
     },
+    "OWNER_ID": {
+      "description": "Your Telegram user ID. You own the bot and can allow other users.",
+      "required": true
+    },
     "MAX_FILE_SIZE_MB": {
       "description": "Maximum file size in MB for each file (1 to 2000)",
       "value": "2000",
-      "required": false
-    },
-    "ALLOWED_USER_IDS": {
-      "description": "Optional comma-separated Telegram user IDs. Leave empty to allow everyone.",
-      "value": "",
       "required": false
     }
   },

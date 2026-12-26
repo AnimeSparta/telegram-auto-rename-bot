@@ -13,7 +13,7 @@ services:
         sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
+      - key: OWNER_ID
+        sync: false
       - key: MAX_FILE_SIZE_MB
         value: "2000"
-      - key: ALLOWED_USER_IDS
-        value: ""
