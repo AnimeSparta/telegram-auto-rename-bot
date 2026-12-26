@@ -10,6 +10,7 @@ from pyrogram import Client, filters
 from pyrogram.errors import FloodWait
 from pyrogram.types import ForceReply, Message
 
+from .access import AccessStore
 from .batch import InvalidFormat, build_batch_names
 from .config import ConfigError, Settings, load_settings
 from .filenames import InvalidFileName, prepare_file_name, temp_extension
@@ -59,8 +60,8 @@ class _ActiveRenames:
         return self._counts.get(user_id, 0) > 0
 
 
-def _help_text(max_mb: int) -> str:
-    return (
+def _help_text(max_mb: int, is_owner: bool = False) -> str:
+    text = (
         "Send me a file and I will rename it.\n\n"
         "Single file:\n"
         "1. Send a document, video, audio file or animation.\n"
@@ -78,6 +79,14 @@ def _help_text(max_mb: int) -> str:
         f"Maximum file size: {max_mb} MB per file.\n"
         "Commands: /batch, /done, /cancel, /help."
     )
+    if is_owner:
+        text += (
+            "\n\nOwner commands:\n"
+            "/allow USER_ID - give a user access to the bot\n"
+            "/deny USER_ID - remove a user's access\n"
+            "/users - show who can use the bot"
+        )
+    return text
 
 
 def _batch_start_text(max_mb: int) -> str:
@@ -254,15 +263,19 @@ def create_app(settings: Settings) -> Client:
     batches = BatchStore()
     locks = _UserLocks()
     active_renames = _ActiveRenames()
+    access = AccessStore(settings.owner_id, settings.access_file)
     help_text = _help_text(settings.max_file_size_mb)
+    owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
 
     async def is_allowed(message: Message) -> bool:
-        if not settings.allowed_user_ids:
-            return True
         user = message.from_user
-        if user is not None and user.id in settings.allowed_user_ids:
+        if user is not None and access.is_allowed(user.id):
             return True
-        await message.reply_text("This bot is private. You are not on the allowed list.")
+        user_line = f"Your ID: {user.id}" if user is not None else ""
+        await message.reply_text(
+            "This bot is private. Send this ID to the owner to ask for access.\n"
+            + user_line
+        )
         return False
 
     async def prompt_next_file(
@@ -458,7 +471,58 @@ def create_app(settings: Settings) -> Client:
                 *(item.prompt_message_id for item in cleared),
                 session.prompt_message_id if session else None,
             )
-        await message.reply_text(help_text)
+        await message.reply_text(
+            owner_help_text if access.is_owner(user_id) else help_text
+        )
+
+    @app.on_message(filters.command(["allow", "deny", "users"]) & filters.private)
+    async def manage_access(client: Client, message: Message) -> None:
+        user = message.from_user
+        if user is None or not access.is_owner(user.id):
+            await message.reply_text("Only the owner can use this command.")
+            return
+        command = message.command[0].lower() if message.command else ""
+        if command == "users":
+            lines = [f"Owner: {access.owner_id}"]
+            ids = access.users()
+            if ids:
+                lines.append(
+                    "Users with access: " + ", ".join(str(value) for value in ids)
+                )
+            else:
+                lines.append("No other users have access.")
+            await message.reply_text("\n".join(lines))
+            return
+
+        targets = message.command[1:]
+        if not targets:
+            await message.reply_text(
+                f"Send a user ID. Example: /{command} 123456789"
+            )
+            return
+
+        replies: list[str] = []
+        for raw in targets:
+            try:
+                target = int(raw)
+            except ValueError:
+                replies.append(f"{raw}: not a number.")
+                continue
+            if target <= 0:
+                replies.append(f"{raw}: not a valid user ID.")
+            elif access.is_owner(target):
+                replies.append("You own the bot. You always have access.")
+            elif command == "allow":
+                if access.allow(target):
+                    replies.append(f"Access given to {target}.")
+                else:
+                    replies.append(f"{target} already has access.")
+            else:
+                if access.deny(target):
+                    replies.append(f"Access removed from {target}.")
+                else:
+                    replies.append(f"{target} does not have access.")
+        await message.reply_text("\n".join(replies))
 
     @app.on_message(filters.command("batch") & filters.private)
     async def start_batch(client: Client, message: Message) -> None:
