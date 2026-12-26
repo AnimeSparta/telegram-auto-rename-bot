@@ -32,6 +32,33 @@ log = logging.getLogger(__name__)
 
 SUPPORTED_KINDS = ("animation", "video", "audio", "document")
 
+NETWORK_TIMEOUT_SECONDS = 60
+NETWORK_RETRIES = 3
+DOWNLOAD_ATTEMPTS = 3
+
+
+def _use_longer_network_timeouts() -> None:
+    """Give slow networks more time before a Telegram request fails."""
+    from pyrogram.session import Session
+
+    original_invoke = Session.invoke
+    if getattr(original_invoke, "_rename_bot_patch", False):
+        return
+
+    async def invoke(
+        self,
+        query,
+        retries: int = NETWORK_RETRIES,
+        timeout: float = NETWORK_TIMEOUT_SECONDS,
+        sleep_threshold: float = Session.SLEEP_THRESHOLD,
+    ):
+        return await original_invoke(
+            self, query, retries, timeout, sleep_threshold
+        )
+
+    invoke._rename_bot_patch = True
+    Session.invoke = invoke
+
 
 class RenameFailed(Exception):
     """A rename error whose message is safe to show to the user."""
@@ -274,15 +301,41 @@ async def _download_and_send(
         download_path = os.path.join(
             temp_dir, "source" + temp_extension(original_name)
         )
-        await board.update(key, f"Downloading {shown_name}...", force=True)
-        downloaded = await client.download_media(
-            source,
-            file_name=download_path,
-            progress=_progress_callback(board, key, "Downloading", shown_name),
-        )
-        if not downloaded or not os.path.isfile(str(downloaded)):
-            raise RenameFailed("The download failed. Send the file again.")
-        if os.path.getsize(str(downloaded)) == 0:
+        expected_size = int(getattr(media, "file_size", 0) or 0)
+        downloaded = None
+        for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+            if attempt == 1:
+                line = f"Downloading {shown_name}..."
+            else:
+                line = (
+                    f"Retrying download ({attempt}/{DOWNLOAD_ATTEMPTS}): "
+                    f"{shown_name}..."
+                )
+            await board.update(key, line, force=True)
+            downloaded = await client.download_media(
+                source,
+                file_name=download_path,
+                progress=_progress_callback(
+                    board, key, "Downloading", shown_name
+                ),
+            )
+            size = 0
+            if downloaded and os.path.isfile(str(downloaded)):
+                size = os.path.getsize(str(downloaded))
+            if size > 0 and (expected_size == 0 or size >= expected_size):
+                break
+            log.warning(
+                "Download attempt %s of %s failed for %s (got %s bytes of %s).",
+                attempt,
+                DOWNLOAD_ATTEMPTS,
+                original_name,
+                size,
+                expected_size,
+            )
+            downloaded = None
+            if attempt < DOWNLOAD_ATTEMPTS:
+                await asyncio.sleep(2)
+        if downloaded is None:
             raise RenameFailed("The download failed. Send the file again.")
 
         caption = str(source.caption) if source.caption else ""
@@ -942,6 +995,7 @@ def main() -> None:
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
 
+    _use_longer_network_timeouts()
     _start_health_server()
     app = create_app(settings)
     log.info("Starting Telegram auto rename bot...")
