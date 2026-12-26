@@ -5,6 +5,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from collections import defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -124,6 +125,97 @@ def _short_name(name: str, limit: int = 120) -> str:
     return shown
 
 
+def _format_size(size: int) -> str:
+    value = float(max(size, 0))
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            if unit == "B":
+                return f"{int(value)} B"
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"
+
+
+def _progress_bar(percent: int, width: int = 10) -> str:
+    filled = round(width * min(max(percent, 0), 100) / 100)
+    return "[" + "\u2588" * filled + "\u2591" * (width - filled) + "]"
+
+
+class _ProgressBoard:
+    """Shows download and upload progress in one status message."""
+
+    throttle_seconds = 3.0
+
+    def __init__(self, status: Message | None = None, header: str = "") -> None:
+        self._status = status
+        self._header = header
+        self._lines: dict[str, str] = {}
+        self._last_edit = 0.0
+        self._lock = asyncio.Lock()
+
+    def attach(self, status: Message | None, header: str) -> None:
+        self._status = status
+        self._header = header
+
+    async def set_header(self, text: str) -> None:
+        self._header = text
+        await self._push(force=True)
+
+    async def update(self, key: str, line: str, force: bool = False) -> None:
+        if self._lines.get(key) == line:
+            return
+        self._lines[key] = line
+        await self._push(force=force)
+
+    async def clear(self, key: str) -> None:
+        if key in self._lines:
+            del self._lines[key]
+            await self._push(force=True)
+
+    def _render(self) -> str:
+        lines = [self._header] if self._header else []
+        if self._lines:
+            if lines:
+                lines.append("")
+            lines.extend(self._lines.values())
+        return "\n".join(lines)
+
+    async def _push(self, force: bool = False) -> None:
+        if self._status is None:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_edit < self.throttle_seconds:
+            return
+        text = self._render()
+        if not text:
+            return
+        self._last_edit = now
+        async with self._lock:
+            await _edit_status(self._status, text)
+
+
+def _progress_callback(
+    board: _ProgressBoard, key: str, action: str, name: str
+):
+    async def progress(current: int, total: int) -> None:
+        current = int(current or 0)
+        total = int(total or 0)
+        if total > 0:
+            percent = min(100, current * 100 // total)
+            line = (
+                f"{action} {name}\n"
+                f"{_progress_bar(percent)} {percent}% "
+                f"({_format_size(current)} / {_format_size(total)})"
+            )
+            done = current >= total
+        else:
+            line = f"{action} {name} ({_format_size(current)})"
+            done = False
+        await board.update(key, line, force=done)
+
+    return progress
+
+
 def _single_prompt_text(original_name: str) -> str:
     return (
         f"Current name: {_short_name(original_name)}\n\n"
@@ -165,12 +257,19 @@ async def _download_and_send(
     final_name: str,
     original_name: str,
     chat_id: int,
+    board: _ProgressBoard,
+    key: str,
 ) -> None:
+    shown_name = _short_name(final_name, 48)
     with tempfile.TemporaryDirectory(prefix="tg-rename-") as temp_dir:
         download_path = os.path.join(
             temp_dir, "source" + temp_extension(original_name)
         )
-        downloaded = await client.download_media(source, file_name=download_path)
+        downloaded = await client.download_media(
+            source,
+            file_name=download_path,
+            progress=_progress_callback(board, key, "Downloading", shown_name),
+        )
         if not downloaded or not os.path.isfile(str(downloaded)):
             raise RenameFailed("The download failed. Send the file again.")
         if os.path.getsize(str(downloaded)) == 0:
@@ -188,6 +287,7 @@ async def _download_and_send(
             "caption_entities": caption_entities,
             "file_name": final_name,
             "reply_to_message_id": source.id,
+            "progress": _progress_callback(board, key, "Uploading", shown_name),
         }
 
         if kind == "document":
@@ -312,16 +412,26 @@ def create_app(settings: Settings) -> Client:
         user_id = name_message.from_user.id
         chat_id = name_message.chat.id
         status: Message | None = None
+        board = _ProgressBoard()
         active_renames.add(user_id)
 
         try:
             try:
                 status = await name_message.reply_text("Renaming your file...")
+                board.attach(status, "Renaming your file...")
                 source, kind, media = await _load_source(
                     client, pending.chat_id, pending.message_id
                 )
                 await _download_and_send(
-                    client, source, kind, media, final_name, pending.original_name, chat_id
+                    client,
+                    source,
+                    kind,
+                    media,
+                    final_name,
+                    pending.original_name,
+                    chat_id,
+                    board,
+                    "file",
                 )
             except FloodWait as exc:
                 log.warning(
@@ -371,12 +481,12 @@ def create_app(settings: Settings) -> Client:
         chat_id = format_message.chat.id
         total = len(session.files)
         status: Message | None = None
-
+        file_word = "file" if total == 1 else "files"
         try:
-            file_word = "file" if total == 1 else "files"
             status = await format_message.reply_text(f"Renaming {total} {file_word}...")
         except Exception:
-            log.exception("Could not send the batch status for user %s", user_id)
+            log.exception("Could not send the batch status for user %s.", user_id)
+        board = _ProgressBoard(status, f"Renaming {total} {file_word}...")
 
         # Start with the first files and keep the rest in a queue.
         work: asyncio.Queue[tuple[int, BatchFile, str]] = asyncio.Queue()
@@ -398,9 +508,9 @@ def create_app(settings: Settings) -> Client:
                 except asyncio.QueueEmpty:
                     return
                 waiting = work.qsize()
-                await _edit_status(
-                    status,
-                    f"Renaming file {index} of {total}... ({waiting} in queue)",
+                key = f"file-{index}"
+                await board.set_header(
+                    f"Renaming file {index} of {total}... ({waiting} in queue)"
                 )
                 try:
                     source, kind, media = await _load_source(
@@ -414,6 +524,8 @@ def create_app(settings: Settings) -> Client:
                         final_name,
                         batch_file.original_name,
                         chat_id,
+                        board,
+                        key,
                     )
                     renamed += 1
                 except FloodWait as exc:
@@ -440,6 +552,8 @@ def create_app(settings: Settings) -> Client:
                         user_id,
                         batch_file.message_id,
                     )
+                finally:
+                    await board.clear(key)
 
         await asyncio.gather(*(worker() for _ in range(workers)))
 
