@@ -9,7 +9,9 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Queue: the bot renames 2 files at a time for each user. More files wait in a queue until a place is free.
 - Reads episode numbers from common file name patterns, with the batch position as a fallback.
 - Adds ` (2)`, ` (3)` and so on when two files get the same name.
-- Keeps the caption and basic media details.
+- Keeps the caption and updates the old file name in it to the new name.
+- Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
+- Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
 - Works in private chats.
@@ -132,6 +134,7 @@ The repo has a `Dockerfile` and a `Procfile`.
 - Use only one worker instance. Two copies with the same bot token conflict.
 - The bot stores open batches in memory. A restart or redeploy clears them.
 - The owner can give access to other users with `/grant` (or `/allow`). The bot saves this list in `data/allowed_users.json`. On cloud platforms the disk is temporary, so the list can clear after a redeploy. To keep the list, set `ACCESS_FILE` to a path on a persistent disk.
+- The bot saves user thumbnails in `data/thumbnails`. This folder is on the temporary disk on cloud platforms. Set `THUMBNAIL_DIR` to a path on a persistent disk to keep thumbnails after a redeploy.
 - Renaming uses temporary disk space in `/tmp`. The disk is temporary on all these platforms. For files near 2000 MB, choose an instance or dyno with enough disk. You can also set `MAX_FILE_SIZE_MB` to a lower value.
 - The repo is private. Connect your GitHub account to the platform so it can read the repo.
 
@@ -175,6 +178,20 @@ Rules for batch mode:
 
 The original files stay in the chat. Delete them yourself if you do not need them.
 
+### Caption
+
+The bot keeps the caption of the file. If the caption shows the old file name, the bot changes it to the new file name. For example, a caption `[S01 Ep-164] Gintama [720p]` for the file `[S01 Ep-164] Gintama [720p].mkv` becomes `[S01 Ep-164] Test [720p]` when you rename the file to `[S01 Ep-164] Test [720p].mkv`. A caption with no old file name stays the same.
+
+### Thumbnail
+
+You can set one custom thumbnail for all files you rename:
+
+1. Send a photo to the bot with `/thumb` as the caption. Or reply `/thumb` to a photo.
+2. The bot saves the photo as your thumbnail. The photo file must be 200 KB or less.
+3. Each file the bot sends has this thumbnail. This works for documents, videos, audio files and animations.
+
+Send `/thumb` alone to see if a thumbnail is set. Send `/delthumb` to remove it. On cloud platforms the disk is temporary, so set the thumbnail again after a redeploy unless you use a persistent disk.
+
 ### Commands
 
 | Command | Action |
@@ -184,6 +201,8 @@ The original files stay in the chat. Delete them yourself if you do not need the
 | `/batch` | Start a new batch and clear the old one. |
 | `/done` | Finish adding files to the batch and ask for the naming format. |
 | `/cancel` | Stop the current rename or clear the open batch. |
+| `/thumb` | Set or show your thumbnail photo. |
+| `/delthumb` | Remove your thumbnail. |
 | `/grant USER_ID` | Owner only. Give a user access to the bot. |
 | `/allow USER_ID` | Owner only. Same as `/grant`. |
 | `/deny USER_ID` | Owner only. Remove a user's access. |
@@ -199,6 +218,7 @@ The original files stay in the chat. Delete them yourself if you do not need the
 | `MAX_FILE_SIZE_MB` | No | `2000` | Maximum file size in MB for each file. Allowed range: 1 to 2000. |
 | `OWNER_ID` | Yes | - | Your Telegram user ID. The owner always has access and can allow other users. |
 | `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
+| `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
 
 ## Limits and notes
 
@@ -206,6 +226,7 @@ The original files stay in the chat. Delete them yourself if you do not need the
 - In a batch, the bot handles files 2 at a time. A long batch can take a long time.
 - Telegram bots can work with files up to 2000 MB with Pyrofork. Larger files are rejected.
 - Photos, stickers, voice messages and video notes have no changeable file name. The bot rejects them.
+- Thumbnail photos must be 200 KB or less. Telegram does not accept larger thumbnails.
 - Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
@@ -221,6 +242,7 @@ rename_bot/batch.py     Episode number reading and naming format logic
 rename_bot/config.py    Environment settings
 rename_bot/filenames.py File name checks and cleanup
 rename_bot/state.py     Pending file queue and batch state
+rename_bot/thumbnails.py User thumbnail photos
 tests/                  Unit tests for file names, batch naming, state and access
 ```
 
