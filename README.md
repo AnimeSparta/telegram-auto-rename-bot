@@ -6,6 +6,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 
 - Renames documents, videos, audio files and animations.
 - Batch mode: collect several files, send one format such as `My Show S01E{episode:02}`, and get all files back with new names.
+- Queue: the bot renames 2 files at a time for each user. More files wait in a queue until a place is free.
 - Reads episode numbers from common file name patterns, with the batch position as a fallback.
 - Adds ` (2)`, ` (3)` and so on when two files get the same name.
 - Keeps the caption and basic media details.
@@ -14,7 +15,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Works in private chats.
 - Handles files up to 2000 MB each. You can set a lower limit.
 - Optional user allowlist.
-- No database. Open batches and pending files are kept in memory.
+- No database. Open batches, queued files and pending files are kept in memory.
 
 ## Requirements
 
@@ -142,12 +143,14 @@ Use the bot in a private chat.
 3. Send the new name. For example, send `Holiday video` for `video_2026.mp4` to get `Holiday video.mp4`. If you send `Holiday video.mkv`, the new extension is used.
 4. The bot downloads the file, uploads it with the new name and posts it as a reply to the original file.
 
+If you send many files one after another without `/batch`, the bot does not replace your earlier files. It asks for names for the first 2 files and keeps the rest in a queue. When a file is done, the bot asks for the name of the next queued file.
+
 ### Rename a batch by episode number
 
 1. Send `/batch`. This clears any open batch or single-file rename.
 2. Send all files for the batch. The bot replies `Added file 1: ...` for each file. Send `/done` when you finish.
 3. Send the naming format. Use `{episode}` or `{ep}` for the episode number.
-4. The bot reads each episode number, renames all files and sends them back.
+4. The bot reads each episode number, renames all files and sends them back. The bot works on 2 files at the same time and keeps the rest in a queue. The status message shows how many files are in the queue.
 
 Format examples:
 
@@ -192,10 +195,10 @@ The original files stay in the chat. Delete them yourself if you do not need the
 ## Limits and notes
 
 - The bot downloads each file to a temporary folder and uploads it again. Renaming takes time and disk space, mostly for large files.
-- In a batch, files are handled one by one. A long batch can take a long time.
+- In a batch, the bot handles files 2 at a time. A long batch can take a long time.
 - Telegram bots can work with files up to 2000 MB with Pyrofork. Larger files are rejected.
 - Photos, stickers, voice messages and video notes have no changeable file name. The bot rejects them.
-- Open batches and pending rename state are in memory. A restart clears them, so start again after a restart.
+- Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
 
@@ -207,7 +210,7 @@ rename_bot/app.py       Telegram handlers and single/batch rename flow
 rename_bot/batch.py     Episode number reading and naming format logic
 rename_bot/config.py    Environment settings
 rename_bot/filenames.py File name checks and cleanup
-rename_bot/state.py     Pending file and batch state
+rename_bot/state.py     Pending file queue and batch state
 tests/                  Unit tests for file names, batch naming and state
 ```
 

@@ -15,12 +15,13 @@ from .config import ConfigError, Settings, load_settings
 from .filenames import InvalidFileName, prepare_file_name, temp_extension
 from .state import (
     COLLECTING,
+    MAX_ACTIVE_FILES,
     WAITING_FORMAT,
     BatchFile,
     BatchSession,
     BatchStore,
     PendingFile,
-    PendingStore,
+    PendingQueue,
 )
 
 log = logging.getLogger(__name__)
@@ -40,13 +41,33 @@ class _UserLocks:
         return self._locks[user_id]
 
 
+class _ActiveRenames:
+    def __init__(self) -> None:
+        self._counts: dict[int, int] = defaultdict(int)
+
+    def add(self, user_id: int) -> None:
+        self._counts[user_id] += 1
+
+    def remove(self, user_id: int) -> None:
+        count = self._counts.get(user_id, 0) - 1
+        if count > 0:
+            self._counts[user_id] = count
+        else:
+            self._counts.pop(user_id, None)
+
+    def any(self, user_id: int) -> bool:
+        return self._counts.get(user_id, 0) > 0
+
+
 def _help_text(max_mb: int) -> str:
     return (
         "Send me a file and I will rename it.\n\n"
         "Single file:\n"
         "1. Send a document, video, audio file or animation.\n"
         "2. Reply with the new file name.\n"
-        "3. I send back a copy with the new name.\n\n"
+        "3. I send back a copy with the new name.\n"
+        "If you send many files, I rename 2 files at a time "
+        "and keep the rest in a queue.\n\n"
         "Batch:\n"
         "1. Send /batch.\n"
         "2. Send the files, then send /done.\n"
@@ -89,6 +110,16 @@ def _short_name(name: str, limit: int = 120) -> str:
     if len(shown) > limit:
         shown = shown[: limit - 3] + "..."
     return shown
+
+
+def _single_prompt_text(original_name: str) -> str:
+    return (
+        f"Current name: {_short_name(original_name)}\n\n"
+        "Reply with the new file name.\n"
+        "If you do not add an extension, I keep the old one.\n"
+        "For many files, send /batch first.\n"
+        "Send /cancel to stop."
+    )
 
 
 def _get_media(message: Message) -> tuple[str | None, object | None, str]:
@@ -219,9 +250,10 @@ def create_app(settings: Settings) -> Client:
         bot_token=settings.bot_token,
         in_memory=True,
     )
-    store = PendingStore()
+    queue = PendingQueue()
     batches = BatchStore()
     locks = _UserLocks()
+    active_renames = _ActiveRenames()
     help_text = _help_text(settings.max_file_size_mb)
 
     async def is_allowed(message: Message) -> bool:
@@ -233,6 +265,25 @@ def create_app(settings: Settings) -> Client:
         await message.reply_text("This bot is private. You are not on the allowed list.")
         return False
 
+    async def prompt_next_file(
+        client: Client, user_id: int, chat_id: int
+    ) -> PendingFile | None:
+        """Ask for a name for the first waiting file if a prompt slot is free."""
+        pending = queue.next_for_prompt(user_id)
+        if pending is None:
+            return None
+        try:
+            prompt = await client.send_message(
+                chat_id,
+                _single_prompt_text(pending.original_name),
+                reply_to_message_id=pending.message_id,
+                reply_markup=ForceReply(placeholder="New file name"),
+            )
+        except Exception:
+            log.exception("Could not send the name prompt for user %s.", user_id)
+            return None
+        return queue.set_prompt(user_id, pending, prompt.id)
+
     async def rename_and_send(
         client: Client,
         name_message: Message,
@@ -242,41 +293,54 @@ def create_app(settings: Settings) -> Client:
         user_id = name_message.from_user.id
         chat_id = name_message.chat.id
         status: Message | None = None
+        active_renames.add(user_id)
 
         try:
-            status = await name_message.reply_text("Renaming your file...")
-            source, kind, media = await _load_source(
-                client, pending.chat_id, pending.message_id
-            )
-            await _download_and_send(
-                client, source, kind, media, final_name, pending.original_name, chat_id
-            )
-        except FloodWait as exc:
-            log.warning("FloodWait for %s seconds while renaming a file.", exc.value)
-            store.pop_if(user_id, pending)
-            await _replace_status(
-                name_message,
-                status,
-                f"Telegram asked me to wait {exc.value} seconds. "
-                "Send the file again after that.",
-            )
-        except RenameFailed as exc:
-            log.info("Rename failed for user %s: %s", user_id, exc)
-            store.pop_if(user_id, pending)
-            await _replace_status(name_message, status, str(exc))
-        except Exception:
-            log.exception("Unexpected error while renaming a file for user %s", user_id)
-            store.pop_if(user_id, pending)
-            await _replace_status(
-                name_message,
-                status,
-                "I could not rename this file. Send it again and try once more.",
-            )
-        else:
-            store.pop_if(user_id, pending)
-            await _delete_messages(
-                client, chat_id, status.id if status else None, pending.prompt_message_id
-            )
+            try:
+                status = await name_message.reply_text("Renaming your file...")
+                source, kind, media = await _load_source(
+                    client, pending.chat_id, pending.message_id
+                )
+                await _download_and_send(
+                    client, source, kind, media, final_name, pending.original_name, chat_id
+                )
+            except FloodWait as exc:
+                log.warning(
+                    "FloodWait for %s seconds while renaming a file.", exc.value
+                )
+                queue.pop_if(user_id, pending)
+                await _replace_status(
+                    name_message,
+                    status,
+                    f"Telegram asked me to wait {exc.value} seconds. "
+                    "Send the file again after that.",
+                )
+            except RenameFailed as exc:
+                log.info("Rename failed for user %s: %s", user_id, exc)
+                queue.pop_if(user_id, pending)
+                await _replace_status(name_message, status, str(exc))
+            except Exception:
+                log.exception(
+                    "Unexpected error while renaming a file for user %s", user_id
+                )
+                queue.pop_if(user_id, pending)
+                await _replace_status(
+                    name_message,
+                    status,
+                    "I could not rename this file. Send it again and try once more.",
+                )
+            else:
+                queue.pop_if(user_id, pending)
+                await _delete_messages(
+                    client,
+                    chat_id,
+                    status.id if status else None,
+                    pending.prompt_message_id,
+                )
+        finally:
+            active_renames.remove(user_id)
+            # Ask for the name of the next queued file, if any.
+            await prompt_next_file(client, user_id, chat_id)
 
     async def rename_batch_and_send(
         client: Client,
@@ -295,52 +359,70 @@ def create_app(settings: Settings) -> Client:
         except Exception:
             log.exception("Could not send the batch status for user %s.", user_id)
 
-        renamed = 0
-        failed = 0
-        wait_seconds: int | None = None
-
+        # Start with the first files and keep the rest in a queue.
+        work: asyncio.Queue[tuple[int, BatchFile, str]] = asyncio.Queue()
         for index, (batch_file, final_name) in enumerate(
             zip(session.files, final_names), start=1
         ):
-            await _edit_status(status, f"Renaming file {index} of {total}...")
-            try:
-                source, kind, media = await _load_source(
-                    client, session.chat_id, batch_file.message_id
+            work.put_nowait((index, batch_file, final_name))
+
+        renamed = 0
+        failed = 0
+        wait_seconds: int | None = None
+        workers = min(MAX_ACTIVE_FILES, total)
+
+        async def worker() -> None:
+            nonlocal renamed, failed, wait_seconds
+            while wait_seconds is None:
+                try:
+                    index, batch_file, final_name = work.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                waiting = work.qsize()
+                await _edit_status(
+                    status,
+                    f"Renaming file {index} of {total}... ({waiting} in queue)",
                 )
-                await _download_and_send(
-                    client,
-                    source,
-                    kind,
-                    media,
-                    final_name,
-                    batch_file.original_name,
-                    chat_id,
-                )
-                renamed += 1
-            except FloodWait as exc:
-                wait_seconds = exc.value
-                failed += total - index + 1
-                log.warning(
-                    "FloodWait for %s seconds during a batch for user %s.",
-                    wait_seconds,
-                    user_id,
-                )
-                break
-            except RenameFailed as exc:
-                failed += 1
-                log.info(
-                    "Batch file failed for user %s (%s): %s",
-                    user_id,
-                    batch_file.original_name,
-                    exc,
-                )
-            except Exception:
-                failed += 1
-                log.exception(
-                    "Unexpected error during a batch for user %s (message %s).",
-                    user_id,
-                    batch_file.message_id,
-                )
+                try:
+                    source, kind, media = await _load_source(
+                        client, session.chat_id, batch_file.message_id
+                    )
+                    await _download_and_send(
+                        client,
+                        source,
+                        kind,
+                        media,
+                        final_name,
+                        batch_file.original_name,
+                        chat_id,
+                    )
+                    renamed += 1
+                except FloodWait as exc:
+                    if wait_seconds is None:
+                        wait_seconds = exc.value
+                    log.warning(
+                        "FloodWait for %s seconds during a batch for user %s.",
+                        exc.value,
+                        user_id,
+                    )
+                    return
+                except RenameFailed as exc:
+                    failed += 1
+                    log.info(
+                        "Batch file failed for user %s (%s): %s",
+                        user_id,
+                        batch_file.original_name,
+                        exc,
+                    )
+                except Exception:
+                    failed += 1
+                    log.exception(
+                        "Unexpected error during a batch for user %s (message %s).",
+                        user_id,
+                        batch_file.message_id,
+                    )
+
+        await asyncio.gather(*(worker() for _ in range(workers)))
 
         if wait_seconds is not None:
             summary = (
@@ -368,12 +450,12 @@ def create_app(settings: Settings) -> Client:
         user_id = message.from_user.id
         command = message.command[0].lower() if message.command else ""
         if command == "start":
-            pending = store.pop(user_id)
+            cleared = queue.clear(user_id)
             session = batches.pop(user_id)
             await _delete_messages(
                 client,
                 message.chat.id,
-                pending.prompt_message_id if pending else None,
+                *(item.prompt_message_id for item in cleared),
                 session.prompt_message_id if session else None,
             )
         await message.reply_text(help_text)
@@ -383,12 +465,12 @@ def create_app(settings: Settings) -> Client:
         if not await is_allowed(message):
             return
         user_id = message.from_user.id
-        pending = store.pop(user_id)
+        cleared = queue.clear(user_id)
         previous = batches.pop(user_id)
         await _delete_messages(
             client,
             message.chat.id,
-            pending.prompt_message_id if pending else None,
+            *(item.prompt_message_id for item in cleared),
             previous.prompt_message_id if previous else None,
         )
         batches.start(user_id, message.chat.id)
@@ -428,20 +510,20 @@ def create_app(settings: Settings) -> Client:
         if not await is_allowed(message):
             return
         user_id = message.from_user.id
-        if locks.for_user(user_id).locked():
+        if locks.for_user(user_id).locked() or active_renames.any(user_id):
             await message.reply_text("A rename is in progress. Wait for it to finish.")
             return
 
-        pending = store.pop(user_id)
+        cleared = queue.clear(user_id)
         session = batches.pop(user_id)
-        if pending is None and session is None:
+        if not cleared and session is None:
             await message.reply_text("Nothing to cancel. Send a file or /batch to start.")
             return
 
         await _delete_messages(
             client,
             message.chat.id,
-            pending.prompt_message_id if pending else None,
+            *(item.prompt_message_id for item in cleared),
             session.prompt_message_id if session else None,
         )
         await message.reply_text("Cancelled. Send a file or /batch when you are ready.")
@@ -493,27 +575,27 @@ def create_app(settings: Settings) -> Client:
             )
             return
 
-        # Single file flow: a new file replaces an earlier file waiting for a name.
-        old = store.pop(user_id)
-        if old is not None:
-            await _delete_messages(client, old.chat_id, old.prompt_message_id)
-
-        prompt = await message.reply_text(
-            f"Current name: {_short_name(original_name)}\n\n"
-            "Reply with the new file name.\n"
-            "If you do not add an extension, I keep the old one.\n"
-            "For many files, send /batch first.\n"
-            "Send /cancel to stop.",
-            reply_markup=ForceReply(placeholder="New file name"),
-        )
-        store.set(
+        # Single file flow: add the file to the queue. Only a few files get a
+        # name prompt at the same time. The others wait in the queue.
+        queue.add(
             user_id,
             PendingFile(
                 chat_id=message.chat.id,
                 message_id=message.id,
-                prompt_message_id=prompt.id,
+                prompt_message_id=None,
                 original_name=original_name,
             ),
+        )
+        prompted = await prompt_next_file(client, user_id, message.chat.id)
+        if prompted is not None and prompted.message_id == message.id:
+            return
+
+        position = len(queue.items(user_id))
+        await message.reply_text(
+            f"File queued ({position} in queue): {_short_name(original_name)}\n\n"
+            f"I rename {MAX_ACTIVE_FILES} files at a time. "
+            "I will ask for this file name when a place is free.\n"
+            "Send /cancel to stop."
         )
 
     @app.on_message(
@@ -534,7 +616,7 @@ def create_app(settings: Settings) -> Client:
             return
 
         text = "I can only rename documents, videos, audio files and animations."
-        if store.get(user_id) is not None:
+        if queue.has_files(user_id):
             text += " Send the new name for your file, or send /cancel."
         else:
             text += " Send a supported file to start."
@@ -551,9 +633,15 @@ def create_app(settings: Settings) -> Client:
             return
 
         user_id = message.from_user.id
-        async with locks.for_user(user_id):
-            session = batches.get(user_id)
-            if session is not None:
+        session = batches.get(user_id)
+        if session is not None:
+            async with locks.for_user(user_id):
+                session = batches.get(user_id)
+                if session is None:
+                    await message.reply_text(
+                        "This batch has ended. Send /batch to start a new one."
+                    )
+                    return
                 if session.stage == WAITING_FORMAT:
                     try:
                         final_names = build_batch_names(
@@ -578,21 +666,32 @@ def create_app(settings: Settings) -> Client:
                 )
                 return
 
-            pending = store.get(user_id)
-            if pending is None:
-                await message.reply_text(
+        reply_to = getattr(message, "reply_to_message", None)
+        reply_id = getattr(reply_to, "id", None) if reply_to is not None else None
+        pending = queue.find_by_prompt(user_id, reply_id)
+        if pending is None and reply_id is None:
+            pending = queue.oldest_active(user_id)
+        if pending is None:
+            if queue.has_files(user_id):
+                text_out = (
+                    "This file has no open name prompt. "
+                    "Reply to a name prompt, or send /cancel."
+                )
+            else:
+                text_out = (
                     "Send me a document, video, audio file or animation first. "
                     "Send /help for help."
                 )
-                return
+            await message.reply_text(text_out)
+            return
 
-            try:
-                final_name = prepare_file_name(text, pending.original_name)
-            except InvalidFileName as exc:
-                await message.reply_text(f"{exc} Try again, or send /cancel.")
-                return
+        try:
+            final_name = prepare_file_name(text, pending.original_name)
+        except InvalidFileName as exc:
+            await message.reply_text(f"{exc} Try again, or send /cancel.")
+            return
 
-            await rename_and_send(client, message, pending, final_name)
+        await rename_and_send(client, message, pending, final_name)
 
     return app
 
