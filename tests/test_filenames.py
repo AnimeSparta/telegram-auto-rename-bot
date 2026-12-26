@@ -1,6 +1,11 @@
 import unittest
 
-from rename_bot.filenames import InvalidFileName, prepare_file_name, temp_extension
+from rename_bot.filenames import (
+    InvalidFileName,
+    caption_for_rename,
+    prepare_file_name,
+    temp_extension,
+)
 
 
 class PrepareFileNameTests(unittest.TestCase):
@@ -50,6 +55,49 @@ class TempExtensionTests(unittest.TestCase):
         self.assertEqual(temp_extension(".env"), "")
         self.assertEqual(temp_extension("file.c++"), "")
         self.assertEqual(temp_extension("file.verylongextension"), "")
+
+
+class CaptionForRenameTests(unittest.TestCase):
+    def test_replaces_old_name_in_caption(self):
+        caption = "[S01 Ep-164] Gintama [720p] [Dual] @Sparta_Anime"
+        old = "[S01 Ep-164] Gintama [720p] [Dual] @Sparta_Anime.mkv"
+        new = "[S01 Ep-164] testa [720p] [Dual] @Sparta_Anime.mkv"
+        updated, changed = caption_for_rename(caption, old, new)
+        self.assertTrue(changed)
+        self.assertEqual(
+            updated, "[S01 Ep-164] testa [720p] [Dual] @Sparta_Anime"
+        )
+
+    def test_replaces_old_name_inside_longer_caption(self):
+        updated, changed = caption_for_rename(
+            "Episode: old show 1 - 720p", "old show 1.mkv", "New Show S01E01.mkv"
+        )
+        self.assertTrue(changed)
+        self.assertEqual(updated, "Episode: New Show S01E01 - 720p")
+
+    def test_ignores_case_and_special_characters(self):
+        updated, changed = caption_for_rename(
+            "file [720p] (1).mkv ready", "FILE [720p] (1).mkv", "new.mp4"
+        )
+        self.assertTrue(changed)
+        self.assertEqual(updated, "new.mp4 ready")
+
+    def test_keeps_caption_without_old_name(self):
+        caption = "My holiday video"
+        self.assertEqual(
+            caption_for_rename(caption, "old.mkv", "new.mkv"), (caption, False)
+        )
+
+    def test_keeps_empty_caption(self):
+        self.assertEqual(caption_for_rename(None, "old.mkv", "new.mkv"), ("", False))
+        self.assertEqual(caption_for_rename("", "old.mkv", "new.mkv"), ("", False))
+
+    def test_no_change_when_names_match(self):
+        caption = "Show - 01"
+        self.assertEqual(
+            caption_for_rename(caption, "Show - 01.mkv", "Show - 01.mp4"),
+            (caption, False),
+        )
 
 
 if __name__ == "__main__":

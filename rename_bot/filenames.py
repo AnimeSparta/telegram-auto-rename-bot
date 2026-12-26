@@ -85,3 +85,34 @@ def prepare_file_name(raw_name: str, original_name: str) -> str:
 
     ensure_valid_length(name)
     return name
+
+
+def _base_name(name: str) -> str:
+    return re.split(r"[/\\]", name.strip())[-1].strip()
+
+
+def caption_for_rename(
+    caption: str | None, original_name: str, final_name: str
+) -> tuple[str, bool]:
+    """Put the new file name into a caption that shows the old file name.
+
+    Return the caption to use and True when the text changed.
+    """
+    if not caption:
+        return caption or "", False
+    old_base = _base_name(original_name)
+    new_base = _base_name(final_name)
+    old_stem = os.path.splitext(old_base)[0]
+    new_stem = os.path.splitext(new_base)[0]
+    if not old_stem or old_base == new_base:
+        return caption, False
+    # Change a full old name (with extension) first, then the name alone.
+    updated = caption
+    for old, new in ((old_base, new_base), (old_stem, new_stem)):
+        if not old:
+            continue
+        pattern = re.compile(re.escape(old), re.IGNORECASE)
+        updated = pattern.sub(lambda _match: new, updated)
+    if updated == caption:
+        return caption, False
+    return updated, True
