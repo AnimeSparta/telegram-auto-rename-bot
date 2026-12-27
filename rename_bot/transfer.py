@@ -11,7 +11,12 @@ from pyrogram.types import Message
 
 from .filenames import caption_for_rename, temp_extension
 from .metadata import apply_metadata, expand_metadata, supports_metadata
-from .ui import _ProgressBoard, _progress_callback, _short_name
+from .ui import (
+    _ProgressBoard,
+    _database_caption,
+    _progress_callback,
+    _short_name,
+)
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +63,8 @@ async def _download_and_send(
     key: str,
     thumbnail_path: str | None = None,
     metadata_tags: dict[str, str] | None = None,
+    database_channel_id: int | str = "",
+    user=None,
 ) -> None:
     shown_name = _short_name(final_name, 48)
     with tempfile.TemporaryDirectory(prefix="tg-rename-") as temp_dir:
@@ -167,3 +174,51 @@ async def _download_and_send(
             raise RenameFailed(
                 "Telegram did not accept the file. Send it again and try once more."
             )
+
+        if database_channel_id:
+            await _log_to_database(
+                client,
+                database_channel_id,
+                chat_id,
+                sent.id,
+                _database_caption(
+                    final_name,
+                    original_name,
+                    user,
+                    kind,
+                    getattr(media, "file_size", 0) or 0,
+                ),
+            )
+
+
+async def _log_to_database(
+    client: Client,
+    database_channel_id: int | str,
+    source_chat_id: int,
+    message_id: int,
+    caption: str,
+) -> None:
+    """Copy a renamed file to the database channel. Never fail the rename."""
+    try:
+        await client.copy_message(
+            chat_id=database_channel_id,
+            from_chat_id=source_chat_id,
+            message_id=message_id,
+            caption=caption,
+        )
+        return
+    except Exception:
+        log.warning(
+            "Could not copy a renamed file to the database channel.",
+            exc_info=True,
+        )
+    try:
+        await client.forward_messages(
+            database_channel_id, source_chat_id, message_id
+        )
+        await client.send_message(database_channel_id, caption)
+    except Exception:
+        log.warning(
+            "Could not forward a renamed file to the database channel.",
+            exc_info=True,
+        )

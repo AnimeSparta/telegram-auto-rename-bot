@@ -27,6 +27,7 @@ class Settings:
     access_file: str = DEFAULT_ACCESS_FILE
     thumbnail_dir: str = DEFAULT_THUMBNAIL_DIR
     metadata_file: str = DEFAULT_METADATA_FILE
+    database_channel_id: int | str = ""
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -88,6 +89,8 @@ def load_settings() -> Settings:
     if not metadata_file:
         metadata_file = DEFAULT_METADATA_FILE
 
+    database_channel_id = _database_channel_id()
+
     return Settings(
         api_id=api_id,
         api_hash=api_hash,
@@ -97,4 +100,32 @@ def load_settings() -> Settings:
         access_file=access_file,
         thumbnail_dir=thumbnail_dir,
         metadata_file=metadata_file,
+        database_channel_id=database_channel_id,
     )
+
+
+def _database_channel_id() -> int | str:
+    """Read the optional database channel ID or @username. Empty means off."""
+    raw = os.getenv("DATABASE_CHANNEL_ID", "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("@"):
+        if len(raw) < 2:
+            raise ConfigError(
+                "DATABASE_CHANNEL_ID must be a channel ID number "
+                "(like -1001234567890) or @channelusername."
+            )
+        return raw
+    try:
+        channel_id = int(raw)
+    except ValueError as exc:
+        raise ConfigError(
+            "DATABASE_CHANNEL_ID must be a channel ID number "
+            "(like -1001234567890) or @channelusername."
+        ) from exc
+    if channel_id == 0:
+        raise ConfigError(
+            "DATABASE_CHANNEL_ID must be a channel ID number "
+            "(like -1001234567890) or @channelusername."
+        )
+    return channel_id

@@ -104,6 +104,8 @@ def register_rename_flows(
                     "file",
                     thumbnail_path=thumbs.path_for(user_id),
                     metadata_tags=metadata.tags_for(user_id),
+                    database_channel_id=settings.database_channel_id,
+                    user=name_message.from_user,
                 )
             except FloodWait as exc:
                 log.warning(
@@ -200,6 +202,8 @@ def register_rename_flows(
                         key,
                         thumbnail_path=thumbs.path_for(user_id),
                         metadata_tags=metadata.tags_for(user_id),
+                        database_channel_id=settings.database_channel_id,
+                        user=format_message.from_user,
                     )
                     renamed += 1
                 except FloodWait as exc:
