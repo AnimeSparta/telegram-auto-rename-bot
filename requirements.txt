@@ -1,3 +1,4 @@
 pyrofork==2.3.69
 python-dotenv==1.2.4
 TgCrypto-pyrofork==1.2.8
+imageio-ffmpeg==0.8.2
