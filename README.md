@@ -13,6 +13,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
+- Shortener access: with a shortener API, other users get 12 hours of access after they finish a short link. The owner and granted users skip it.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
@@ -228,6 +229,29 @@ The last example removes only the `artist` tag. Send `/meta` alone to see your c
 
 Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.flac`. Other files, such as `.pdf` or `.zip`, upload without changes. The bot rewrites the file with the tags, so it takes extra time and temporary disk space about the size of the file. It does not change the audio or video quality. If adding tags fails, the bot still sends the renamed file without the new tags.
 
+### Shortener access
+
+By default the bot is private. To let other users get access on their own, set a shortener API in `SHORTENER_API_URL`. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link.
+
+How it works for other users:
+
+1. The user sends a message or `/start` to the bot.
+2. The bot replies with a `Get 12 Hours Access` button. The button has a short link. The link goes to the bot with a one-time token for that user.
+3. The user finishes the short link. Telegram opens the bot and sends the token to the bot.
+4. The bot gives the user a pass for 12 hours and shows the menu.
+5. After the pass ends, the user must open a new short link.
+
+You can change the hours with `SHORTENER_HOURS`. You can change how long a short link stays valid with `SHORTENER_TOKEN_MINUTES`. The pass is saved in `data/access_passes.json`.
+
+The `SHORTENER_API_URL` value is a URL template with `{url}` for the link to shorten and `{key}` for `SHORTENER_API_KEY`. Examples:
+
+```text
+SHORTENER_API_URL=https://gplinks.in/api?api={key}&url={url}
+SHORTENER_API_URL=https://tinyurl.com/api-create.php?url={url}
+```
+
+The bot reads the short link from the API reply. It accepts plain text or JSON. If the shortener API fails, the bot sends the direct bot link so users can still get access. Leave `SHORTENER_API_URL` empty to keep the bot private.
+
 ### Commands
 
 | Command | Action |
@@ -271,6 +295,12 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 | `DEVELOPER_URL` | No | - | Link for the Developer button. |
 | `SEQUENCE_URL` | No | - | Link for the Sequence button in User Settings. |
 | `DONATE_URL` | No | - | Link for the Donate button in User Settings. |
+| `SHORTENER_API_URL` | No | - | Shortener API URL template with `{url}` and optional `{key}`. Set it to give other users 12-hour access passes through a short link. |
+| `SHORTENER_API_KEY` | No | - | API key for the shortener. |
+| `SHORTENER_HOURS` | No | `12` | Hours of access for one pass. |
+| `SHORTENER_TOKEN_MINUTES` | No | `15` | Minutes a short link stays valid. |
+| `BOT_USERNAME` | No | Bot username from Telegram | Bot username for the access link. |
+| `ACCESS_PASS_FILE` | No | `data/access_passes.json` | File that saves active access passes. |
 
 ## Limits and notes
 
@@ -284,7 +314,7 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 - Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
-- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access.
+- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access. When `SHORTENER_API_URL` is set, other users instead get a 12-hour pass after they finish a short link. The owner and granted users never need the short link.
 
 ## Project layout
 
@@ -299,6 +329,7 @@ rename_bot/filenames.py File name checks and cleanup
 rename_bot/flows.py     File and text handlers and single/batch rename flows
 rename_bot/menu.py     /start menu, user settings screen and buttons
 rename_bot/metadata.py  User metadata tags and ffmpeg tagging
+rename_bot/shortener.py Short link access passes and one-time tokens
 rename_bot/state.py     Pending file queue and batch state
 rename_bot/thumbnails.py User thumbnail photos
 rename_bot/transfer.py  Download, tag and upload of files
@@ -317,3 +348,4 @@ python -m unittest discover -s tests -v
 - Do not share your bot token or API hash.
 - `.env` and session files are excluded from Git.
 - Set `OWNER_ID` to lock the bot to you. Use `/grant` to share it with other people.
+- Keep `SHORTENER_API_KEY` in your host secrets or `.env`. Do not commit it.
