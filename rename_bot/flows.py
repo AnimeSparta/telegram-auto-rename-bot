@@ -1,6 +1,7 @@
 """Message handlers and rename flows for the bot."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from pyrogram import Client, filters
 from pyrogram.errors import FloodWait
@@ -343,16 +344,14 @@ def register_rename_flows(
             text += " Send a supported file to start."
         await message.reply_text(text)
 
-    @app.on_message(filters.text & filters.private)
+    # Commands start with "/". Leave them for the command handlers, which
+    # are added after these message handlers.
+    @app.on_message(filters.text & filters.private & ~filters.regex(r"^/"))
     async def handle_text(client: Client, message: Message) -> None:
         if not await is_allowed(message):
             return
 
         text = message.text or ""
-        if text.startswith("/"):
-            await message.reply_text("Unknown command. Send /help to see the commands.")
-            return
-
         user_id = message.from_user.id
         session = batches.get(user_id)
         if session is not None:
