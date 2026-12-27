@@ -232,7 +232,15 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 
 ### Shortener access
 
-Other users must open a short link to get access. The bot uses Vplink by default (`https://vplink.in/api?api={key}&url={url}`). Set `SHORTENER_API_KEY` to your Vplink API key. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link. To keep the bot private, set `SHORTENER_ENABLED=false`.
+Other users must open a short link to get access. The bot uses Vplink by default (`https://vplink.in/api?api={key}&url={url}`). The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link.
+
+As the owner, set the shortener from the bot chat. You do not need to change host settings:
+
+1. Send `/setshortener vplink YOUR_API_KEY` to use Vplink. Replace `YOUR_API_KEY` with your Vplink API key.
+2. Send `/shortener` to check the settings. The bot hides most of the key.
+3. Send `/delshortener` to turn the short link off. The bot is private again.
+
+You can also set another shortener: send `/setshortener LINK_TEMPLATE YOUR_API_KEY`. The bot saves your choice in `data/shortener.json`, and the choice overrides the host settings. On hosts with a temporary disk, set it again after a redeploy. To keep the bot private with host settings only, set `SHORTENER_ENABLED=false`.
 
 How it works for other users:
 
@@ -285,6 +293,9 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `/allow USER_ID` | Owner only. Same as `/grant`. |
 | `/deny USER_ID` | Owner only. Remove a user's access. |
 | `/users` | Owner only. Show who can use the bot. |
+| `/shortener` | Owner only. Show the short link settings. |
+| `/setshortener vplink YOUR_API_KEY` | Owner only. Use Vplink for the short link. You can also send `/setshortener LINK_TEMPLATE YOUR_API_KEY` for another shortener. |
+| `/delshortener` | Owner only. Turn the short link off. Then only the owner and granted users have access. |
 
 ## Configuration
 
@@ -318,6 +329,7 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `SHORTENER_TOKEN_MINUTES` | No | `15` | Minutes a short link stays valid. |
 | `BOT_USERNAME` | No | Bot username from Telegram | Bot username for the access link. |
 | `ACCESS_PASS_FILE` | No | `data/access_passes.json` | File that saves active access passes. |
+| `SHORTENER_SETTINGS_FILE` | No | `data/shortener.json` | File that saves the shortener that the owner sets with `/setshortener`. |
 
 ## Limits and notes
 
