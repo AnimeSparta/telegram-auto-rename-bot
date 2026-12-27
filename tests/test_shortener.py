@@ -32,11 +32,25 @@ class LoadShortenerSettingsTests(unittest.TestCase):
 
     def test_defaults(self):
         settings = self._load({})
-        self.assertFalse(settings.enabled)
+        self.assertTrue(settings.enabled)
         self.assertEqual(settings.hours, 12)
         self.assertEqual(settings.token_minutes, 15)
-        self.assertEqual(settings.api_url, "")
+        self.assertEqual(
+            settings.api_url,
+            "https://tinyurl.com/api-create.php?url={url}",
+        )
         self.assertEqual(settings.bot_username, "")
+
+    def test_can_be_turned_off(self):
+        self.assertFalse(
+            self._load({"SHORTENER_ENABLED": "false"}).enabled
+        )
+        self.assertFalse(
+            self._load({"SHORTENER_API_URL": "off"}).enabled
+        )
+        custom = self._load({"SHORTENER_API_URL": "https://ex.com/?url={url}"})
+        self.assertTrue(custom.enabled)
+        self.assertEqual(custom.api_url, "https://ex.com/?url={url}")
 
     def test_env_overrides(self):
         settings = self._load(

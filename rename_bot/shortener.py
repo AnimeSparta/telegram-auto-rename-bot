@@ -24,6 +24,9 @@ DEFAULT_ACCESS_PASS_FILE = "data/access_passes.json"
 DEFAULT_HOURS = 12
 DEFAULT_TOKEN_MINUTES = 15
 VERIFY_PREFIX = "verify_"
+# Free shortener that needs no API key. Used when SHORTENER_API_URL is empty.
+DEFAULT_API_URL = "https://tinyurl.com/api-create.php?url={url}"
+_OFF_VALUES = {"0", "false", "no", "off", "none", "disabled"}
 
 _URL_PATTERN = re.compile(r"https?://[^\s\"'<>\\]+")
 
@@ -73,8 +76,14 @@ def load_shortener_settings() -> ShortenerSettings:
         load_dotenv()
 
     pass_file = _env("ACCESS_PASS_FILE") or DEFAULT_ACCESS_PASS_FILE
+    raw_api_url = _env("SHORTENER_API_URL")
+    enabled_raw = _env("SHORTENER_ENABLED").lower()
+    if enabled_raw in _OFF_VALUES or raw_api_url.lower() in _OFF_VALUES:
+        api_url = ""
+    else:
+        api_url = raw_api_url or DEFAULT_API_URL
     return ShortenerSettings(
-        api_url=_env("SHORTENER_API_URL"),
+        api_url=api_url,
         api_key=_env("SHORTENER_API_KEY"),
         hours=_positive_int("SHORTENER_HOURS", DEFAULT_HOURS),
         token_minutes=_positive_int(

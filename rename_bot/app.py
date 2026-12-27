@@ -112,6 +112,15 @@ def create_app(settings: Settings) -> Client:
     metadata = MetadataStore(settings.metadata_file)
     menu = load_menu_settings()
     shortener = load_shortener_settings()
+    if shortener.enabled:
+        log.info(
+            "Shortener access is on. Each pass gives %s hours.",
+            shortener.hours,
+        )
+    else:
+        log.info(
+            "Shortener access is off. Only the owner and granted users have access."
+        )
     passes = AccessPassStore(shortener.pass_file)
     tokens = VerifyTokenStore()
     help_text = _help_text(settings.max_file_size_mb)
