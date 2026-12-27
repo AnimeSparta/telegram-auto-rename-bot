@@ -49,7 +49,7 @@ def _use_longer_network_timeouts() -> None:
         query,
         retries: int = NETWORK_RETRIES,
         timeout: float = NETWORK_TIMEOUT_SECONDS,
-        sleap_threshold: float = Session.SLEEP_THRESHOLD,
+        sleep_threshold: float = Session.SLEEP_THRESHOLD,
     ):
         return await original_invoke(
             self, query, retries, timeout, sleep_threshold
