@@ -15,18 +15,20 @@ import secrets
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 DEFAULT_ACCESS_PASS_FILE = "data/access_passes.json"
+DEFAULT_SETTINGS_FILE = "data/shortener.json"
 DEFAULT_HOURS = 12
 DEFAULT_TOKEN_MINUTES = 15
 VERIFY_PREFIX = "verify_"
 # Default shortener: Vplink. Used when SHORTENER_API_URL is empty.
 # It needs SHORTENER_API_KEY.
-DEFAULT_API_URL = "https://vplink.in/api?api={key}&url={url}"
+VPLINK_API_URL = "https://vplink.in/api?api={key}&url={url}"
+DEFAULT_API_URL = VPLINK_API_URL
 _OFF_VALUES = {"0", "false", "no", "off", "none", "disabled"}
 
 _URL_PATTERN = re.compile(r"https?://[^\s\"'<>\\]+")
@@ -42,6 +44,7 @@ class ShortenerSettings:
     token_minutes: int = DEFAULT_TOKEN_MINUTES
     bot_username: str = ""
     pass_file: str = DEFAULT_ACCESS_PASS_FILE
+    settings_file: str = DEFAULT_SETTINGS_FILE
 
     @property
     def enabled(self) -> bool:
@@ -92,6 +95,7 @@ def load_shortener_settings() -> ShortenerSettings:
         ),
         bot_username=_env("BOT_USERNAME"),
         pass_file=pass_file,
+        settings_file=_env("SHORTENER_SETTINGS_FILE") or DEFAULT_SETTINGS_FILE,
     )
 
 
@@ -231,6 +235,134 @@ def access_keyboard(settings: ShortenerSettings, link: str):
     )
 
 
+def _mask_key(key: str) -> str:
+    if not key:
+        return "not set"
+    if len(key) <= 4:
+        return "*" * len(key)
+    return "*" * (len(key) - 4) + key[-4:]
+
+
+def shortener_status_text(
+    settings: ShortenerSettings, saved: bool = False
+) -> str:
+    state = "on" if settings.enabled else "off"
+    lines: list[str] = []
+    if saved:
+        lines.extend(["Shortener saved.", ""])
+    lines.extend(
+        [
+            f"Shortener access is {state}.",
+            "",
+            f"Link template: {settings.api_url or 'not set'}",
+            f"API key: {_mask_key(settings.api_key)}",
+            f"Pass time: {_hours_title(settings.hours)}",
+            "",
+            "Owner commands:",
+            "/setshortener vplink YOUR_API_KEY - use Vplink",
+            "/setshortener LINK_TEMPLATE YOUR_API_KEY - use your own shortener",
+            "Put {url} where the target link goes. Put {key} where the key goes.",
+            "/delshortener - turn the short link off. "
+            "Then only the owner and granted users have access.",
+            "",
+            "On hosts with a temporary disk, set it again after a redeploy.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+class ShortenerStore:
+    """Shortener settings that the owner can change from the bot.
+
+    Without a saved change, the bot uses the host settings. A saved change
+    is stored in a small JSON file and overrides the host settings.
+    """
+
+    def __init__(
+        self, env_settings: ShortenerSettings, path: str | None = None
+    ) -> None:
+        self._env = env_settings
+        chosen = path if path is not None else env_settings.settings_file
+        self._path = Path(chosen) if chosen else None
+        self._override: dict[str, str] | None = None
+        self._load()
+
+    @property
+    def is_saved(self) -> bool:
+        return self._override is not None
+
+    def current(self) -> ShortenerSettings:
+        if self._override is None:
+            return self._env
+        return replace(
+            self._env,
+            api_url=self._override["api_url"],
+            api_key=self._override["api_key"],
+        )
+
+    def set(self, api_url: str, api_key: str) -> ShortenerSettings:
+        self._override = {
+            "api_url": api_url.strip(),
+            "api_key": api_key.strip(),
+        }
+        self._save()
+        return self.current()
+
+    def disable(self) -> ShortenerSettings:
+        return self.set("", "")
+
+    def reset(self) -> ShortenerSettings:
+        self._override = None
+        if self._path is not None:
+            try:
+                self._path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                log.warning(
+                    "Could not remove the shortener settings file: %s",
+                    self._path,
+                )
+        return self.current()
+
+    def _load(self) -> None:
+        if self._path is None or not self._path.is_file():
+            return
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            log.warning("Could not read the shortener settings file: %s", self._path)
+            return
+        if not isinstance(raw, dict):
+            log.warning(
+                "The shortener settings file has a wrong format: %s", self._path
+            )
+            return
+        api_url = raw.get("api_url")
+        api_key = raw.get("api_key", "")
+        if isinstance(api_url, str) and isinstance(api_key, str):
+            self._override = {
+                "api_url": api_url.strip(),
+                "api_key": api_key.strip(),
+            }
+
+    def _save(self) -> None:
+        if self._path is None:
+            return
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            text = json.dumps(self._override or {}, indent=2) + "\n"
+            temp_path = self._path.with_name(self._path.name + ".tmp")
+            temp_path.write_text(text, encoding="utf-8")
+            os.replace(temp_path, self._path)
+        except OSError:
+            log.warning(
+                "Could not save the shortener settings file: %s. "
+                "The change is in memory only and will be lost on restart.",
+                self._path,
+            )
+
+
 class AccessPassStore:
     """Temporary access passes saved to a JSON file.
 
@@ -367,6 +499,11 @@ class VerifyTokenStore:
         item = self._items.get(token)
         if item is not None:
             self._items[token] = (item[0], item[1], link)
+
+    def clear_links(self) -> None:
+        """Drop cached links so new ones use the current shortener."""
+        for token, (owner, expires, _) in list(self._items.items()):
+            self._items[token] = (owner, expires, "")
 
     def link(self, token: str) -> str:
         item = self._items.get(token)
