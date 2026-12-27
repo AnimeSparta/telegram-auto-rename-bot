@@ -17,6 +17,15 @@ from .config import ConfigError, Settings, load_settings
 from .flows import register_rename_flows
 from .menu import load_menu_settings, register_menu_handlers
 from .metadata import MetadataStore
+from .shortener import (
+    AccessPassStore,
+    VerifyTokenStore,
+    access_keyboard,
+    access_prompt_text,
+    deep_link,
+    load_shortener_settings,
+    shorten_url,
+)
 from .state import (
     COLLECTING,
     MAX_ACTIVE_FILES,
@@ -102,20 +111,77 @@ def create_app(settings: Settings) -> Client:
     thumbs = ThumbnailStore(settings.thumbnail_dir)
     metadata = MetadataStore(settings.metadata_file)
     menu = load_menu_settings()
+    shortener = load_shortener_settings()
+    passes = AccessPassStore(shortener.pass_file)
+    tokens = VerifyTokenStore()
     help_text = _help_text(settings.max_file_size_mb)
     owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
+    username_cache: dict[str, str] = {}
+
+    def has_access(user_id: int) -> bool:
+        return access.is_allowed(user_id) or passes.active(user_id)
+
+    async def get_bot_username() -> str:
+        if shortener.bot_username:
+            return shortener.bot_username.lstrip("@")
+        cached = username_cache.get("name")
+        if cached:
+            return cached
+        try:
+            me = await app.get_me()
+        except Exception:
+            log.warning("Could not get the bot username.", exc_info=True)
+            return ""
+        name = (getattr(me, "username", "") or "").strip().lstrip("@")
+        if name:
+            username_cache["name"] = name
+        return name
+
+    async def access_link_for(user_id: int) -> str:
+        token = tokens.peek(user_id)
+        if token:
+            cached_link = tokens.link(token)
+            if cached_link:
+                return cached_link
+        else:
+            token = tokens.create(user_id, shortener.token_minutes)
+        username = await get_bot_username()
+        if not username:
+            return ""
+        target = deep_link(username, token)
+        short = await shorten_url(shortener, target)
+        if not short:
+            log.warning(
+                "Using the direct access link because the shortener failed."
+            )
+            short = target
+        tokens.set_link(token, short)
+        return short
 
     async def is_allowed(message: Message) -> bool:
         user = message.from_user
-        if user is not None and access.is_allowed(user.id):
+        if user is None:
+            return False
+        if has_access(user.id):
             return True
-        user_line = f"Your ID: {user.id}" if user is not None else ""
+        if not shortener.enabled:
+            await message.reply_text(
+                "This bot is private. Send this ID to the owner to ask for access.\n"
+                f"Your ID: {user.id}"
+            )
+            return False
+        link = await access_link_for(user.id)
+        if not link:
+            await message.reply_text(
+                "I could not make your access link now. "
+                "Send your message again in a moment."
+            )
+            return False
         await message.reply_text(
-            "This bot is private. Send this ID to the owner to ask for access.\n"
-            + user_line
+            access_prompt_text(shortener),
+            reply_markup=access_keyboard(shortener, link),
         )
         return False
-
 
     rename_batch_and_send = register_rename_flows(
         app,
@@ -141,6 +207,9 @@ def create_app(settings: Settings) -> Client:
         locks=locks,
         settings=settings,
         menu=menu,
+        shortener=shortener,
+        passes=passes,
+        tokens=tokens,
         help_text=help_text,
         owner_help_text=owner_help_text,
         is_allowed=is_allowed,
@@ -154,6 +223,7 @@ def create_app(settings: Settings) -> Client:
         thumbs=thumbs,
         metadata=metadata,
         max_mb=settings.max_file_size_mb,
+        has_access=has_access,
     )
 
     return app
