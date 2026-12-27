@@ -11,6 +11,13 @@ from pyrogram.types import Message
 from .access import AccessStore
 from .menu import MenuSettings, send_home
 from .metadata import InvalidMetadata, MetadataStore, parse_metadata_text
+from .shortener import (
+    AccessPassStore,
+    ShortenerSettings,
+    VerifyTokenStore,
+    access_granted_text,
+    parse_verify_payload,
+)
 from .state import WAITING_FORMAT, BatchStore, PendingQueue
 from .thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailStore
 from .ui import (
@@ -36,6 +43,9 @@ def register_command_handlers(
     locks,
     settings,
     menu: MenuSettings,
+    shortener: ShortenerSettings,
+    passes: AccessPassStore,
+    tokens: VerifyTokenStore,
     help_text: str,
     owner_help_text: str,
     is_allowed,
@@ -43,10 +53,28 @@ def register_command_handlers(
 ) -> None:
     @app.on_message(filters.command(["start", "help"]) & filters.private)
     async def start_or_help(client: Client, message: Message) -> None:
+        command = message.command[0].lower() if message.command else ""
+        payload = message.command[1] if len(message.command) > 1 else ""
+        user_id = message.from_user.id if message.from_user is not None else 0
+        granted_expiry: float | None = None
+
+        # A short link opens /start with a one-time token.
+        token = parse_verify_payload(payload) if command == "start" else ""
+        if token and shortener.enabled:
+            if not tokens.consume(token, user_id):
+                if passes.active(user_id):
+                    await message.reply_text("Your access is already active.")
+                else:
+                    await message.reply_text(
+                        "This access link is used or expired. "
+                        "Send /start to get a new link."
+                    )
+                    await is_allowed(message)
+                return
+            granted_expiry = passes.grant(user_id, shortener.hours)
+
         if not await is_allowed(message):
             return
-        user_id = message.from_user.id
-        command = message.command[0].lower() if message.command else ""
         if command == "start":
             cleared = queue.clear(user_id)
             session = batches.pop(user_id)
@@ -56,6 +84,10 @@ def register_command_handlers(
                 *(item.prompt_message_id for item in cleared),
                 session.prompt_message_id if session else None,
             )
+            if granted_expiry is not None:
+                await message.reply_text(
+                    access_granted_text(shortener, granted_expiry)
+                )
             await send_home(client, message, menu, settings.max_file_size_mb)
             return
         await message.reply_text(

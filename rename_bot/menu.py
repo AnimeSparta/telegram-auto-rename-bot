@@ -330,6 +330,7 @@ def register_menu_handlers(
     thumbs,
     metadata,
     max_mb: int,
+    has_access=None,
 ) -> None:
     from pyrogram import filters
     from pyrogram.enums import ParseMode
@@ -393,7 +394,12 @@ def register_menu_handlers(
     @app.on_callback_query(filters.regex(r"^menu:"))
     async def handle_menu(client: "Client", callback: "CallbackQuery") -> None:
         user = callback.from_user
-        if user is None or not access.is_allowed(user.id):
+        allowed = (
+            has_access(user.id)
+            if user is not None and has_access is not None
+            else user is not None and access.is_allowed(user.id)
+        )
+        if user is None or not allowed:
             await callback.answer("This bot is private.", show_alert=True)
             return
         await callback.answer()
