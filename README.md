@@ -12,6 +12,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Keeps the caption and updates the old file name in it to the new name.
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
+- Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
@@ -145,6 +146,15 @@ The repo has a `Dockerfile` and a `Procfile`.
 
 Use the bot in a private chat.
 
+### Start menu
+
+Send `/start` to open the main menu. The menu shows a photo, your title and description, the key features, the user info and the maintainer name. It has these buttons:
+
+- **User Settings** opens the settings screen. It lists the commands and has buttons for Auto Rename Format, Thumbnail, Caption, Metadata, Donate, Sequence and Home.
+- **Updates**, **Support**, **About** and **Developer** open your links. `About` opens an info screen when `ABOUT_URL` is empty.
+
+Set the menu texts and links in `.env` or in your host settings. See the configuration table below. If you do not set a link, its button opens a short info screen instead.
+
 ### Rename one file
 
 1. Send a document, video, audio file or animation to the bot.
@@ -222,8 +232,8 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 
 | Command | Action |
 | --- | --- |
-| `/start` | Show the instructions and clear any open rename or batch. |
-| `/help` | Show the instructions. |
+| `/start` | Show the main menu with buttons and clear any open rename or batch. |
+| `/help` | Show the full text instructions. |
 | `/batch` | Start a new batch and clear the old one. |
 | `/done` | Finish adding files to the batch and ask for the naming format. |
 | `/cancel` | Stop the current rename or clear the open batch. |
@@ -250,6 +260,17 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 | `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
 | `METADATA_FILE` | No | `data/metadata.json` | File that saves user metadata tags. |
 | `FFMPEG_BINARY` | No | ffmpeg on `PATH` or from `imageio-ffmpeg` | Path to the ffmpeg program used for metadata tags. |
+| `BOT_PHOTO` | No | - | Photo on the `/start` menu. Use a URL or a local file path. |
+| `BOT_TITLE` | No | `Auto Rename Bot` | Title on the `/start` menu. |
+| `BOT_DESCRIPTION` | No | Short bot text | Description under the title. |
+| `BOT_FEATURES` | No | 4 example features | Key features on the `/start` menu. Separate items with `\|`. |
+| `MAINTAINER` | No | - | Name or link shown in "Maintained by". |
+| `UPDATES_URL` | No | - | Link for the Updates button. Use a URL or `@username`. |
+| `SUPPORT_URL` | No | - | Link for the Support button. |
+| `ABOUT_URL` | No | - | Link for the About button. |
+| `DEVELOPER_URL` | No | - | Link for the Developer button. |
+| `SEQUENCE_URL` | No | - | Link for the Sequence button in User Settings. |
+| `DONATE_URL` | No | - | Link for the Donate button in User Settings. |
 
 ## Limits and notes
 
@@ -276,6 +297,7 @@ rename_bot/commands.py  Command handlers for /start, /help, /meta, /thumb and ba
 rename_bot/config.py    Environment settings
 rename_bot/filenames.py File name checks and cleanup
 rename_bot/flows.py     File and text handlers and single/batch rename flows
+rename_bot/menu.py     /start menu, user settings screen and buttons
 rename_bot/metadata.py  User metadata tags and ffmpeg tagging
 rename_bot/state.py     Pending file queue and batch state
 rename_bot/thumbnails.py User thumbnail photos
