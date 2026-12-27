@@ -14,6 +14,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
 - Shortener access: with a shortener API, other users get 12 hours of access after they finish a short link. The owner and granted users skip it.
+- Database channel: the bot also saves a copy of each renamed file in your channel, with the user name and file details in the caption.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
@@ -252,6 +253,20 @@ SHORTENER_API_URL=https://tinyurl.com/api-create.php?url={url}
 
 The bot reads the short link from the API reply. It accepts plain text or JSON. If the shortener API fails, the bot sends the direct bot link so users can still get access. Leave `SHORTENER_API_URL` empty to keep the bot private.
 
+### Database channel
+
+You can keep a copy of each renamed file in a Telegram channel. This helps you check which files users rename and who sends them.
+
+1. Create a channel (or use an existing one) and add your bot as an admin. Give the bot permission to post messages.
+2. Set `DATABASE_CHANNEL_ID` to the channel ID (for example `-1001234567890`) or to the public channel username (for example `@my_channel`).
+3. Restart the bot.
+
+After each rename, the bot sends the file to the channel. The file keeps the new name, thumbnail and metadata. The caption in the channel shows the new name, old name, user name, user ID, file type, size and time.
+
+The bot copies the file from the chat with the user. If the copy fails, the bot forwards the file to the channel and sends the details in a text message. If both fail, the user still gets the renamed file. The bot logs the problem in its logs.
+
+Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as the user chat. Use a channel.
+
 ### Commands
 
 | Command | Action |
@@ -283,6 +298,7 @@ The bot reads the short link from the API reply. It accepts plain text or JSON. 
 | `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
 | `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
 | `METADATA_FILE` | No | `data/metadata.json` | File that saves user metadata tags. |
+| `DATABASE_CHANNEL_ID` | No | - | Channel that gets a copy of each renamed file. Use a channel ID or `@channelusername`. Add the bot as an admin. |
 | `FFMPEG_BINARY` | No | ffmpeg on `PATH` or from `imageio-ffmpeg` | Path to the ffmpeg program used for metadata tags. |
 | `BOT_PHOTO` | No | - | Photo on the `/start` menu. Use a URL or a local file path. |
 | `BOT_TITLE` | No | `Auto Rename Bot` | Title on the `/start` menu. |
@@ -312,6 +328,7 @@ The bot reads the short link from the API reply. It accepts plain text or JSON. 
 - Metadata tags need ffmpeg. `requirements.txt` includes `imageio-ffmpeg` for this. Adding tags rewrites the file once without re-encoding, so it needs time and temporary disk space about the size of the file. The bot sends the file without new tags if ffmpeg is missing or fails.
 - Metadata tags are saved in `data/metadata.json`. On cloud platforms the disk is temporary, so set the tags again after a redeploy unless you use a persistent disk.
 - Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
+- The bot makes the database channel copy after it sends the file to the user. Telegram copies the file on its side, so the bot does not download or upload it again. Check that the bot is an admin in the channel, or the copy fails and only the user gets the file.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
 - Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access. When `SHORTENER_API_URL` is set, other users instead get a 12-hour pass after they finish a short link. The owner and granted users never need the short link.
