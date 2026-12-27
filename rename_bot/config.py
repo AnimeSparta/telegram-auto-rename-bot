@@ -14,6 +14,7 @@ class ConfigError(ValueError):
 
 DEFAULT_ACCESS_FILE = "data/allowed_users.json"
 DEFAULT_THUMBNAIL_DIR = "data/thumbnails"
+DEFAULT_METADATA_FILE = "data/metadata.json"
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Settings:
     max_file_size_mb: int = 2000
     access_file: str = DEFAULT_ACCESS_FILE
     thumbnail_dir: str = DEFAULT_THUMBNAIL_DIR
+    metadata_file: str = DEFAULT_METADATA_FILE
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -82,6 +84,10 @@ def load_settings() -> Settings:
     if not thumbnail_dir:
         thumbnail_dir = DEFAULT_THUMBNAIL_DIR
 
+    metadata_file = os.getenv("METADATA_FILE", DEFAULT_METADATA_FILE).strip()
+    if not metadata_file:
+        metadata_file = DEFAULT_METADATA_FILE
+
     return Settings(
         api_id=api_id,
         api_hash=api_hash,
@@ -90,4 +96,5 @@ def load_settings() -> Settings:
         max_file_size_mb=max_file_size_mb,
         access_file=access_file,
         thumbnail_dir=thumbnail_dir,
+        metadata_file=metadata_file,
     )
