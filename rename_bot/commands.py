@@ -9,6 +9,7 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from .access import AccessStore
+from .menu import MenuSettings, send_home
 from .metadata import InvalidMetadata, MetadataStore, parse_metadata_text
 from .state import WAITING_FORMAT, BatchStore, PendingQueue
 from .thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailStore
@@ -34,6 +35,7 @@ def register_command_handlers(
     active_renames,
     locks,
     settings,
+    menu: MenuSettings,
     help_text: str,
     owner_help_text: str,
     is_allowed,
@@ -54,6 +56,8 @@ def register_command_handlers(
                 *(item.prompt_message_id for item in cleared),
                 session.prompt_message_id if session else None,
             )
+            await send_home(client, message, menu, settings.max_file_size_mb)
+            return
         await message.reply_text(
             owner_help_text if access.is_owner(user_id) else help_text
         )
