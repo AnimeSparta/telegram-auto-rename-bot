@@ -13,14 +13,14 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
-- Shortener access: with a shortener API, other users get 12 hours of access after they finish a short link. The owner and granted users skip it.
+- Shortener access: other users get 12 hours of access after they finish a short link. It works out of the box with a free shortener. The owner and granted users skip it.
 - Database channel: the bot also saves a copy of each renamed file in your channel, with the user name and file details in the caption.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
+- Access control: the owner and granted users always have access. The owner can give access to other users with `/grant` (or `/allow`) and remove it with `/deny`. Set `SHORTENER_ENABLED=false` to keep the bot private.
 - Works in private chats.
 - Handles files up to 2000 MB each. You can set a lower limit.
-- Private by default: only the owner can use the bot. The owner can give access to other users with `/grant` (or `/allow`) and remove it with `/deny`.
 - No database. Open batches, queued files and pending files are kept in memory.
 
 ## Requirements
@@ -232,7 +232,7 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 
 ### Shortener access
 
-By default the bot is private. To let other users get access on their own, set a shortener API in `SHORTENER_API_URL`. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link.
+Other users must open a short link to get access. This works by default with a free shortener (TinyURL), so you do not need an API key. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link. To keep the bot private, set `SHORTENER_ENABLED=false`.
 
 How it works for other users:
 
@@ -244,14 +244,14 @@ How it works for other users:
 
 You can change the hours with `SHORTENER_HOURS`. You can change how long a short link stays valid with `SHORTENER_TOKEN_MINUTES`. The pass is saved in `data/access_passes.json`.
 
-The `SHORTENER_API_URL` value is a URL template with `{url}` for the link to shorten and `{key}` for `SHORTENER_API_KEY`. Examples:
+To use your own shortener, set `SHORTENER_API_URL` to a URL template with `{url}` for the link to shorten and `{key}` for `SHORTENER_API_KEY`. Examples:
 
 ```text
 SHORTENER_API_URL=https://gplinks.in/api?api={key}&url={url}
 SHORTENER_API_URL=https://tinyurl.com/api-create.php?url={url}
 ```
 
-The bot reads the short link from the API reply. It accepts plain text or JSON. If the shortener API fails, the bot sends the direct bot link so users can still get access. Leave `SHORTENER_API_URL` empty to keep the bot private.
+The bot reads the short link from the API reply. It accepts plain text or JSON. If the shortener API fails, the bot sends the direct bot link so users can still get access. To turn the feature off, set `SHORTENER_ENABLED=false` or `SHORTENER_API_URL=off`.
 
 ### Database channel
 
@@ -311,7 +311,8 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `DEVELOPER_URL` | No | - | Link for the Developer button. |
 | `SEQUENCE_URL` | No | - | Link for the Sequence button in User Settings. |
 | `DONATE_URL` | No | - | Link for the Donate button in User Settings. |
-| `SHORTENER_API_URL` | No | - | Shortener API URL template with `{url}` and optional `{key}`. Set it to give other users 12-hour access passes through a short link. |
+| `SHORTENER_ENABLED` | No | `true` | Set to `false` to turn off the short link and keep the bot private. |
+| `SHORTENER_API_URL` | No | TinyURL API | Shortener API URL template with `{url}` and optional `{key}`. Use `off` to turn off the short link. |
 | `SHORTENER_API_KEY` | No | - | API key for the shortener. |
 | `SHORTENER_HOURS` | No | `12` | Hours of access for one pass. |
 | `SHORTENER_TOKEN_MINUTES` | No | `15` | Minutes a short link stays valid. |
@@ -331,7 +332,7 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 - The bot makes the database channel copy after it sends the file to the user. Telegram copies the file on its side, so the bot does not download or upload it again. Check that the bot is an admin in the channel, or the copy fails and only the user gets the file.
 - The bot uses one process. Do not run two copies with the same bot token.
 - The bot only works in private chats. It ignores group messages.
-- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access. When `SHORTENER_API_URL` is set, other users instead get a 12-hour pass after they finish a short link. The owner and granted users never need the short link.
+- The owner and the users the owner allows always have access. Other users get a 12-hour pass after they finish a short link. With `SHORTENER_ENABLED=false`, other users get a reply with their own user ID, so they can ask the owner for access. The owner and granted users never need the short link.
 
 ## Project layout
 
