@@ -51,7 +51,7 @@ def _env(name: str) -> str:
 
 def _split_features(raw: str) -> tuple[str, ...]:
     text = raw.replace("|", "\n")
-    parts = [line.strip(" -\u2022\t") for line in text.splitlines()]
+    parts = [line.strip(" -•\t") for line in text.splitlines()]
     cleaned = tuple(part for part in parts if part)
     return cleaned or DEFAULT_FEATURES
 
@@ -102,7 +102,7 @@ def home_text(menu: MenuSettings, user, max_mb: int) -> str:
 
     blocks: list[str] = []
     if menu.features:
-        body = "\n".join(f"\u2022 {_esc(item)}" for item in menu.features)
+        body = "\n".join(f"• {_esc(item)}" for item in menu.features)
         blocks.append(f"<b>KEY FEATURES</b>\n{body}")
 
     name = (getattr(user, "first_name", "") or "").strip() if user else ""
@@ -128,11 +128,11 @@ def settings_text(menu: MenuSettings) -> str:
     """Build the User Settings caption with the command list."""
     commands = (
         "<b>HELP &amp; COMMANDS</b>\n"
-        "\u2022 <code>/batch</code> \u2014 Setup auto rename template\n"
-        "\u2022 <code>/done</code> \u2014 Send the naming format\n"
-        "\u2022 <code>/thumb</code> \u2014 Set your thumbnail\n"
-        "\u2022 <code>/metadata</code> \u2014 Configure video/audio metadata\n"
-        "\u2022 <code>/help</code> \u2014 Full help"
+        "• <code>/batch</code> — Setup auto rename template\n"
+        "• <code>/done</code> — Send the naming format\n"
+        "• <code>/thumb</code> — Set your thumbnail\n"
+        "• <code>/metadata</code> — Configure video/audio metadata\n"
+        "• <code>/help</code> — Full help"
     )
     sequence = (
         "<b>FOR SEQUENCE EXPERIENCE</b>\n"
@@ -155,7 +155,7 @@ def about_text(menu: MenuSettings, max_mb: int) -> str:
     if menu.features:
         lines.append("")
         lines.append("<b>KEY FEATURES</b>")
-        lines.extend(f"\u2022 {_esc(item)}" for item in menu.features)
+        lines.extend(f"• {_esc(item)}" for item in menu.features)
     lines.extend(["", f"Max file size: {max_mb} MB"])
     if menu.maintainer:
         lines.append(f"Maintained by: {_esc(menu.maintainer)}")
