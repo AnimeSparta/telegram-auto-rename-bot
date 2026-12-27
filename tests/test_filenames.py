@@ -82,10 +82,19 @@ class CaptionForRenameTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(updated, "new.mp4 ready")
 
-    def test_keeps_caption_without_old_name(self):
+    def test_uses_new_name_when_caption_has_no_old_name(self):
         caption = "My holiday video"
         self.assertEqual(
-            caption_for_rename(caption, "old.mkv", "new.mkv"), (caption, False)
+            caption_for_rename(caption, "old.mkv", "new.mkv"), ("new", True)
+        )
+
+    def test_changes_pdf_caption_to_new_name(self):
+        caption = "[110.00] [MW] The Chaotic God of Extraordinary Strength [@Manhwa_Weebs]"
+        old = "[Ch-110] MMM @ManhwaSparta.pdf"
+        new = "[S01 Ep-110] Gintama [720p] [Dual] @Sparta_Anime.mkv"
+        self.assertEqual(
+            caption_for_rename(caption, old, new),
+            ("[S01 Ep-110] Gintama [720p] [Dual] @Sparta_Anime", True),
         )
 
     def test_keeps_empty_caption(self):

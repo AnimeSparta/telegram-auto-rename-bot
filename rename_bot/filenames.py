@@ -94,9 +94,12 @@ def _base_name(name: str) -> str:
 def caption_for_rename(
     caption: str | None, original_name: str, final_name: str
 ) -> tuple[str, bool]:
-    """Put the new file name into a caption that shows the old file name.
+    """Make the caption show the new file name.
 
-    Return the caption to use and True when the text changed.
+    If the caption shows the old file name, replace it with the new name.
+    If the caption shows other text, use the new file name without extension
+    as the caption. An empty caption stays empty. Return the caption to use
+    and True when the text changed.
     """
     if not caption:
         return caption or "", False
@@ -104,7 +107,7 @@ def caption_for_rename(
     new_base = _base_name(final_name)
     old_stem = os.path.splitext(old_base)[0]
     new_stem = os.path.splitext(new_base)[0]
-    if not old_stem or old_base == new_base:
+    if not old_stem or not new_stem or old_stem == new_stem:
         return caption, False
     # Change a full old name (with extension) first, then the name alone.
     updated = caption
@@ -114,5 +117,5 @@ def caption_for_rename(
         pattern = re.compile(re.escape(old), re.IGNORECASE)
         updated = pattern.sub(lambda _match: new, updated)
     if updated == caption:
-        return caption, False
+        return new_stem, True
     return updated, True
