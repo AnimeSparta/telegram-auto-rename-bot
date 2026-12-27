@@ -37,7 +37,7 @@ class LoadShortenerSettingsTests(unittest.TestCase):
         self.assertEqual(settings.token_minutes, 15)
         self.assertEqual(
             settings.api_url,
-            "https://tinyurl.com/api-create.php?url={url}",
+            "https://vplink.in/api?api={key}&url={url}",
         )
         self.assertEqual(settings.bot_username, "")
 

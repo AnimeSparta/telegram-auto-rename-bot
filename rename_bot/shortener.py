@@ -24,8 +24,9 @@ DEFAULT_ACCESS_PASS_FILE = "data/access_passes.json"
 DEFAULT_HOURS = 12
 DEFAULT_TOKEN_MINUTES = 15
 VERIFY_PREFIX = "verify_"
-# Free shortener that needs no API key. Used when SHORTENER_API_URL is empty.
-DEFAULT_API_URL = "https://tinyurl.com/api-create.php?url={url}"
+# Default shortener: Vplink. Used when SHORTENER_API_URL is empty.
+# It needs SHORTENER_API_KEY.
+DEFAULT_API_URL = "https://vplink.in/api?api={key}&url={url}"
 _OFF_VALUES = {"0", "false", "no", "off", "none", "disabled"}
 
 _URL_PATTERN = re.compile(r"https?://[^\s\"'<>\\]+")
