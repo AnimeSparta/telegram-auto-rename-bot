@@ -15,6 +15,7 @@ from .batch import InvalidFormat, build_batch_names
 from .commands import register_command_handlers
 from .config import ConfigError, Settings, load_settings
 from .flows import register_rename_flows
+from .menu import load_menu_settings, register_menu_handlers
 from .metadata import MetadataStore
 from .state import (
     COLLECTING,
@@ -100,6 +101,7 @@ def create_app(settings: Settings) -> Client:
     access = AccessStore(settings.owner_id, settings.access_file)
     thumbs = ThumbnailStore(settings.thumbnail_dir)
     metadata = MetadataStore(settings.metadata_file)
+    menu = load_menu_settings()
     help_text = _help_text(settings.max_file_size_mb)
     owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
 
@@ -138,12 +140,21 @@ def create_app(settings: Settings) -> Client:
         active_renames=active_renames,
         locks=locks,
         settings=settings,
+        menu=menu,
         help_text=help_text,
         owner_help_text=owner_help_text,
         is_allowed=is_allowed,
         rename_batch_and_send=rename_batch_and_send,
     )
 
+    register_menu_handlers(
+        app,
+        menu=menu,
+        access=access,
+        thumbs=thumbs,
+        metadata=metadata,
+        max_mb=settings.max_file_size_mb,
+    )
 
     return app
 
