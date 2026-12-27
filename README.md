@@ -13,7 +13,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
-- Shortener access: other users get 12 hours of access after they finish a short link. It works out of the box with a free shortener. The owner and granted users skip it.
+- Shortener access: other users get 12 hours of access after they finish a short link. It uses Vplink by default. The owner and granted users skip it.
 - Database channel: the bot also saves a copy of each renamed file in your channel, with the user name and file details in the caption.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
@@ -232,7 +232,7 @@ Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.
 
 ### Shortener access
 
-Other users must open a short link to get access. This works by default with a free shortener (TinyURL), so you do not need an API key. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link. To keep the bot private, set `SHORTENER_ENABLED=false`.
+Other users must open a short link to get access. The bot uses Vplink by default (`https://vplink.in/api?api={key}&url={url}`). Set `SHORTENER_API_KEY` to your Vplink API key. The owner and the users the owner grants (`/allow`, `/grant`) always have access. They never open a short link. To keep the bot private, set `SHORTENER_ENABLED=false`.
 
 How it works for other users:
 
@@ -247,8 +247,8 @@ You can change the hours with `SHORTENER_HOURS`. You can change how long a short
 To use your own shortener, set `SHORTENER_API_URL` to a URL template with `{url}` for the link to shorten and `{key}` for `SHORTENER_API_KEY`. Examples:
 
 ```text
+SHORTENER_API_URL=https://vplink.in/api?api={key}&url={url}
 SHORTENER_API_URL=https://gplinks.in/api?api={key}&url={url}
-SHORTENER_API_URL=https://tinyurl.com/api-create.php?url={url}
 ```
 
 The bot reads the short link from the API reply. It accepts plain text or JSON. If the shortener API fails, the bot sends the direct bot link so users can still get access. To turn the feature off, set `SHORTENER_ENABLED=false` or `SHORTENER_API_URL=off`.
@@ -312,8 +312,8 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `SEQUENCE_URL` | No | - | Link for the Sequence button in User Settings. |
 | `DONATE_URL` | No | - | Link for the Donate button in User Settings. |
 | `SHORTENER_ENABLED` | No | `true` | Set to `false` to turn off the short link and keep the bot private. |
-| `SHORTENER_API_URL` | No | TinyURL API | Shortener API URL template with `{url}` and optional `{key}`. Use `off` to turn off the short link. |
-| `SHORTENER_API_KEY` | No | - | API key for the shortener. |
+| `SHORTENER_API_URL` | No | Vplink API | Shortener API URL template with `{url}` and optional `{key}`. Use `off` to turn off the short link. |
+| `SHORTENER_API_KEY` | No | - | API key for the shortener. Vplink needs this. |
 | `SHORTENER_HOURS` | No | `12` | Hours of access for one pass. |
 | `SHORTENER_TOKEN_MINUTES` | No | `15` | Minutes a short link stays valid. |
 | `BOT_USERNAME` | No | Bot username from Telegram | Bot username for the access link. |
