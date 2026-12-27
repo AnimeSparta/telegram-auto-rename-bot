@@ -11,6 +11,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Adds ` (2)`, ` (3)` and so on when two files get the same name.
 - Keeps the caption and updates the old file name in it to the new name.
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
+- Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Keeps basic media details.
 - Keeps each old extension when a new name has no file extension.
 - Removes folder paths and unsafe characters from names.
@@ -64,6 +65,8 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 7. Open your bot in Telegram and send `/start`.
 
 Optionally, install the speedup extras for faster encryption: `pip install "pyrofork[speedup]==2.3.69"`.
+
+Metadata tags use ffmpeg. The `imageio-ffmpeg` package in `requirements.txt` provides an ffmpeg program. To use your own ffmpeg, set `FFMPEG_BINARY` to its path.
 
 ## Docker
 
@@ -192,68 +195,11 @@ You can set one custom thumbnail for all files you rename:
 
 Send `/thumb` alone to see if a thumbnail is set. Send `/delthumb` to remove it. On cloud platforms the disk is temporary, so set the thumbnail again after a redeploy unless you use a persistent disk.
 
-### Commands
+### Metadata
 
-| Command | Action |
-| --- | --- |
-| `/start` | Show the instructions and clear any open rename or batch. |
-| `/help` | Show the instructions. |
-| `/batch` | Start a new batch and clear the old one. |
-| `/done` | Finish adding files to the batch and ask for the naming format. |
-| `/cancel` | Stop the current rename or clear the open batch. |
-| `/thumb` | Set or show your thumbnail photo. |
-| `/delthumb` | Remove your thumbnail. |
-| `/grant USER_ID` | Owner only. Give a user access to the bot. |
-| `/allow USER_ID` | Owner only. Same as `/grant`. |
-| `/deny USER_ID` | Owner only. Remove a user's access. |
-| `/users` | Owner only. Show who can use the bot. |
+You can add tags inside your video and audio files. Telegram and media players show these tags in file details.
 
-## Configuration
+1. Send `/meta` with key=value pairs. For example: `/meta title={name} | artist=Sparta_Anime`
+2. The bot saves the tags for your account. Each video or audio file you rename gets these tags before upload.
 
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `TELEGRAM_API_ID` | Yes | - | API ID from my.telegram.org. |
-| `TELEGRAM_API_HASH` | Yes | - | API hash from my.telegram.org. |
-| `TELEGRAM_BOT_TOKEN` | Yes | - | Bot token from @BotFather. |
-| `MAX_FILE_SIZE_MB` | No | `2000` | Maximum file size in MB for each file. Allowed range: 1 to 2000. |
-| `OWNER_ID` | Yes | - | Your Telegram user ID. The owner always has access and can allow other users. |
-| `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
-| `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
-
-## Limits and notes
-
-- The bot downloads each file to a temporary folder and uploads it again. Renaming takes time and disk space, mostly for large files.
-- In a batch, the bot handles files 2 at a time. A long batch can take a long time.
-- Telegram bots can work with files up to 2000 MB with Pyrofork. Larger files are rejected.
-- Photos, stickers, voice messages and video notes have no changeable file name. The bot rejects them.
-- Thumbnail photos must be 200 KB or less. Telegram does not accept larger thumbnails.
-- Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
-- The bot uses one process. Do not run two copies with the same bot token.
-- The bot only works in private chats. It ignores group messages.
-- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access.
-
-## Project layout
-
-```text
-bot.py                  Entry point
-rename_bot/access.py    Owner and allowed-user list
-rename_bot/app.py       Telegram handlers and single/batch rename flow
-rename_bot/batch.py     Episode number reading and naming format logic
-rename_bot/config.py    Environment settings
-rename_bot/filenames.py File name checks and cleanup
-rename_bot/state.py     Pending file queue and batch state
-rename_bot/thumbnails.py User thumbnail photos
-tests/                  Unit tests for file names, batch naming, state and access
-```
-
-Run the tests with:
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-## Security
-
-- Do not share your bot token or API hash.
-- `.env` and session files are excluded from Git.
-- Set `OWNER_ID` to lock the bot to you. Use `/grant` to share it with other people.
+Use {name} for the new file name without extension and {filename} for the full new file name. For example, My Show S01E01.mkv gives {name} = My Show S01E01.
