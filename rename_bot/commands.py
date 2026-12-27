@@ -12,11 +12,13 @@ from .access import AccessStore
 from .menu import MenuSettings, send_home
 from .metadata import InvalidMetadata, MetadataStore, parse_metadata_text
 from .shortener import (
+    VPLINK_API_URL,
     AccessPassStore,
-    ShortenerSettings,
+    ShortenerStore,
     VerifyTokenStore,
     access_granted_text,
     parse_verify_payload,
+    shortener_status_text,
 )
 from .state import WAITING_FORMAT, BatchStore, PendingQueue
 from .thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailStore
@@ -43,7 +45,7 @@ def register_command_handlers(
     locks,
     settings,
     menu: MenuSettings,
-    shortener: ShortenerSettings,
+    shortener_store: ShortenerStore,
     passes: AccessPassStore,
     tokens: VerifyTokenStore,
     help_text: str,
@@ -57,6 +59,7 @@ def register_command_handlers(
         payload = message.command[1] if len(message.command) > 1 else ""
         user_id = message.from_user.id if message.from_user is not None else 0
         granted_expiry: float | None = None
+        shortener = shortener_store.current()
 
         # A short link opens /start with a one-time token.
         token = parse_verify_payload(payload) if command == "start" else ""
@@ -144,6 +147,68 @@ def register_command_handlers(
                 else:
                     replies.append(f"{target} does not have access.")
         await message.reply_text("\n".join(replies))
+
+    @app.on_message(
+        filters.command(["shortener", "setshortener", "delshortener"])
+        & filters.private
+    )
+    async def manage_shortener(client: Client, message: Message) -> None:
+        user = message.from_user
+        if user is None or not access.is_owner(user.id):
+            await message.reply_text("Only the owner can use this command.")
+            return
+        command = message.command[0].lower() if message.command else ""
+        if command == "shortener":
+            await message.reply_text(
+                shortener_status_text(
+                    shortener_store.current(), saved=shortener_store.is_saved
+                )
+            )
+            return
+        if command == "delshortener":
+            shortener_store.disable()
+            tokens.clear_links()
+            await message.reply_text(
+                "Shortener removed. The short link is off now.\n"
+                "Only the owner and granted users can use the bot.\n"
+                "Send /setshortener to turn it on again."
+            )
+            return
+
+        args = message.command[1:]
+        if not args:
+            await message.reply_text(
+                "Send a shortener link and API key.\n"
+                "Example: /setshortener vplink YOUR_API_KEY\n"
+                "Or: /setshortener https://example.com/api?api={key}&url={url} "
+                "YOUR_API_KEY"
+            )
+            return
+        first = args[0]
+        api_key = args[1] if len(args) > 1 else ""
+        if first.lower() == "vplink":
+            api_url = VPLINK_API_URL
+        else:
+            api_url = first
+            if not api_url.startswith(("http://", "https://")):
+                await message.reply_text(
+                    "The shortener link must start with http:// or https://.\n"
+                    "Example: /setshortener vplink YOUR_API_KEY"
+                )
+                return
+        if "{url}" not in api_url:
+            separator = "&" if "?" in api_url else "?"
+            api_url = f"{api_url}{separator}url={{url}}"
+        if "{key}" in api_url and not api_key:
+            await message.reply_text(
+                "This shortener needs an API key. Send it after the link "
+                "in the same message.\n"
+                f"Example: /setshortener {api_url} YOUR_API_KEY"
+            )
+            return
+        saved = shortener_store.set(api_url, api_key)
+        tokens.clear_links()
+        await message.reply_text(shortener_status_text(saved, saved=True))
 
     @app.on_message(filters.command(["thumb", "delthumb"]) & filters.private)
     async def manage_thumbnail(client: Client, message: Message) -> None:

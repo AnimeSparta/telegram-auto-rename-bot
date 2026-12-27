@@ -19,6 +19,7 @@ from .menu import load_menu_settings, register_menu_handlers
 from .metadata import MetadataStore
 from .shortener import (
     AccessPassStore,
+    ShortenerStore,
     VerifyTokenStore,
     access_keyboard,
     access_prompt_text,
@@ -111,17 +112,19 @@ def create_app(settings: Settings) -> Client:
     thumbs = ThumbnailStore(settings.thumbnail_dir)
     metadata = MetadataStore(settings.metadata_file)
     menu = load_menu_settings()
-    shortener = load_shortener_settings()
-    if shortener.enabled:
+    shortener_env = load_shortener_settings()
+    shortener_store = ShortenerStore(shortener_env, shortener_env.settings_file)
+    shortener_now = shortener_store.current()
+    if shortener_now.enabled:
         log.info(
             "Shortener access is on. Each pass gives %s hours.",
-            shortener.hours,
+            shortener_now.hours,
         )
     else:
         log.info(
             "Shortener access is off. Only the owner and granted users have access."
         )
-    passes = AccessPassStore(shortener.pass_file)
+    passes = AccessPassStore(shortener_env.pass_file)
     tokens = VerifyTokenStore()
     help_text = _help_text(settings.max_file_size_mb)
     owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
@@ -131,8 +134,9 @@ def create_app(settings: Settings) -> Client:
         return access.is_allowed(user_id) or passes.active(user_id)
 
     async def get_bot_username() -> str:
-        if shortener.bot_username:
-            return shortener.bot_username.lstrip("@")
+        short = shortener_store.current()
+        if short.bot_username:
+            return short.bot_username.lstrip("@")
         cached = username_cache.get("name")
         if cached:
             return cached
@@ -147,6 +151,7 @@ def create_app(settings: Settings) -> Client:
         return name
 
     async def access_link_for(user_id: int) -> str:
+        shortener = shortener_store.current()
         token = tokens.peek(user_id)
         if token:
             cached_link = tokens.link(token)
@@ -173,6 +178,7 @@ def create_app(settings: Settings) -> Client:
             return False
         if has_access(user.id):
             return True
+        shortener = shortener_store.current()
         if not shortener.enabled:
             await message.reply_text(
                 "This bot is private. Send this ID to the owner to ask for access.\n"
@@ -216,7 +222,7 @@ def create_app(settings: Settings) -> Client:
         locks=locks,
         settings=settings,
         menu=menu,
-        shortener=shortener,
+        shortener_store=shortener_store,
         passes=passes,
         tokens=tokens,
         help_text=help_text,
