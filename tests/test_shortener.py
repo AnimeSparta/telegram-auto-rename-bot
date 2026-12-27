@@ -8,6 +8,7 @@ from unittest import mock
 from rename_bot.shortener import (
     AccessPassStore,
     ShortenerSettings,
+    ShortenerStore,
     VerifyTokenStore,
     access_granted_text,
     access_prompt_text,
@@ -130,6 +131,19 @@ class ShortenerLinkTests(unittest.TestCase):
         self.assertIn("1 Hour", one)
         self.assertIn("UTC", one)
 
+    def test_status_text_hides_key(self):
+        from rename_bot.shortener import shortener_status_text
+
+        text = shortener_status_text(
+            ShortenerSettings(
+                api_url="https://vplink.in/api?api={key}&url={url}",
+                api_key="secret1234",
+            )
+        )
+        self.assertIn("Shortener access is on.", text)
+        self.assertIn("******1234", text)
+        self.assertNotIn("secret1234", text)
+
 
 class ShortenUrlTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_returns_empty(self):
@@ -229,6 +243,65 @@ class VerifyTokenStoreTests(unittest.TestCase):
         store.set_link(token, "https://short.example/abc")
         self.assertEqual(store.link(token), "https://short.example/abc")
         self.assertEqual(store.link("missing"), "")
+
+    def test_clear_links_drops_cached_links(self):
+        store = VerifyTokenStore()
+        token = store.create(200, 15, now=1000.0)
+        store.set_link(token, "https://short.example/abc")
+        store.clear_links()
+        self.assertEqual(store.link(token), "")
+        self.assertEqual(store.peek(200, now=1000.0), token)
+
+
+class ShortenerStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.path = Path(self.temp_dir.name) / "shortener.json"
+        self.env = ShortenerSettings(
+            api_url="https://env.example/api?url={url}", api_key="envy"
+        )
+
+    def test_uses_host_settings_without_saved_change(self):
+        store = ShortenerStore(self.env, str(self.path))
+        self.assertFalse(store.is_saved)
+        self.assertEqual(
+            store.current().api_url, "https://env.example/api?url={url}"
+        )
+        self.assertTrue(store.current().enabled)
+
+    def test_set_saves_and_overrides(self):
+        store = ShortenerStore(self.env, str(self.path))
+        store.set("https://vplink.in/api?api={key}&url={url}", "key123")
+        loaded = ShortenerStore(self.env, str(self.path))
+        self.assertTrue(loaded.is_saved)
+        self.assertEqual(
+            loaded.current().api_url,
+            "https://vplink.in/api?api={key}&url={url}",
+        )
+        self.assertEqual(loaded.current().api_key, "key123")
+        self.assertEqual(loaded.current().hours, self.env.hours)
+        self.assertTrue(loaded.current().enabled)
+
+    def test_disable_turns_off_and_stays_off(self):
+        store = ShortenerStore(self.env, str(self.path))
+        store.disable()
+        loaded = ShortenerStore(self.env, str(self.path))
+        self.assertFalse(loaded.current().enabled)
+
+    def test_reset_goes_back_to_host_settings(self):
+        store = ShortenerStore(self.env, str(self.path))
+        store.disable()
+        store.reset()
+        self.assertFalse(store.is_saved)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(store.current().api_url, self.env.api_url)
+
+    def test_bad_file_is_ignored(self):
+        self.path.write_text("not json", encoding="utf-8")
+        store = ShortenerStore(self.env, str(self.path))
+        self.assertFalse(store.is_saved)
+        self.assertEqual(store.current().api_url, self.env.api_url)
 
 
 @unittest.skipUnless(pyrogram, "pyrogram is not installed")

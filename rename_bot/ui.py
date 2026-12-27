@@ -52,7 +52,10 @@ def _help_text(max_mb: int, is_owner: bool = False) -> str:
             "/grant USER_ID - give a user access to the bot\n"
             "/allow USER_ID - same as /grant\n"
             "/deny USER_ID - remove a user's access\n"
-            "/users - show who can use the bot"
+            "/users - show who can use the bot\n"
+            "/shortener - show the short link settings\n"
+            "/setshortener vplink YOUR_API_KEY - set the short link\n"
+            "/delshortener - turn the short link off"
         )
     return text
 
