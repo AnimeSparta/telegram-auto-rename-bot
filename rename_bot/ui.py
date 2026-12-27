@@ -216,6 +216,47 @@ def _progress_callback(
     return progress
 
 
+def _database_caption(
+    final_name: str,
+    original_name: str,
+    user,
+    kind: str,
+    size: int = 0,
+    now: float | None = None,
+) -> str:
+    """Build the caption for a renamed file in the database channel."""
+    if user is None:
+        who = "Unknown"
+        user_id = "?"
+    else:
+        user_id = str(getattr(user, "id", "?") or "?")
+        first = (getattr(user, "first_name", "") or "").strip()
+        last = (getattr(user, "last_name", "") or "").strip()
+        name = " ".join(part for part in (first, last) if part)
+        username = (getattr(user, "username", "") or "").strip()
+        if username:
+            handle = f"@{username}"
+            who = f"{name} ({handle})" if name else handle
+        else:
+            who = name or "Unknown"
+    stamp = time.strftime(
+        "%Y-%m-%d %H:%M UTC", time.gmtime(time.time() if now is None else now)
+    )
+    lines = [
+        "Renamed file",
+        "",
+        f"New name: {_short_name(final_name, 120)}",
+        f"Old name: {_short_name(original_name, 120)}",
+        f"User: {who}",
+        f"User ID: {user_id}",
+        f"Type: {kind}",
+    ]
+    if size > 0:
+        lines.append(f"Size: {_format_size(size)}")
+    lines.append(f"Time: {stamp}")
+    return "\n".join(lines)
+
+
 def _single_prompt_text(original_name: str) -> str:
     return (
         f"Current name: {_short_name(original_name)}\n\n"
