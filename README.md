@@ -202,4 +202,96 @@ You can add tags inside your video and audio files. Telegram and media players s
 1. Send `/meta` with key=value pairs. For example: `/meta title={name} | artist=Sparta_Anime`
 2. The bot saves the tags for your account. Each video or audio file you rename gets these tags before upload.
 
-Use {name} for the new file name without extension and {filename} for the full new file name. For example, My Show S01E01.mkv gives {name} = My Show S01E01.
+Use `{name}` for the new file name without extension and `{filename}` for the full new file name. For example, `My Show S01E01.mkv` gives `{name}` = `My Show S01E01`.
+
+You can use these tags: `title`, `artist`, `album`, `author`, `comment`, `genre`, `date`, `copyright`.
+
+Examples:
+
+```text
+/meta title={name} | artist=Sparta | comment=Join @Sparta_Anime
+/meta title=My Show | artist=Sparta
+/meta artist=
+```
+
+The last example removes only the `artist` tag. Send `/meta` alone to see your current tags. Send `/delmeta` to remove all tags.
+
+Tags work on video and audio files such as `.mkv`, `.mp4`, `.mp3`, `.m4a` and `.flac`. Other files, such as `.pdf` or `.zip`, upload without changes. The bot rewrites the file with the tags, so it takes extra time and temporary disk space about the size of the file. It does not change the audio or video quality. If adding tags fails, the bot still sends the renamed file without the new tags.
+
+### Commands
+
+| Command | Action |
+| --- | --- |
+| `/start` | Show the instructions and clear any open rename or batch. |
+| `/help` | Show the instructions. |
+| `/batch` | Start a new batch and clear the old one. |
+| `/done` | Finish adding files to the batch and ask for the naming format. |
+| `/cancel` | Stop the current rename or clear the open batch. |
+| `/thumb` | Set or show your thumbnail photo. |
+| `/delthumb` | Remove your thumbnail. |
+| `/meta` | Show or set media metadata tags. Example: `/meta title={name} | artist=Sparta` |
+| `/metadata` | Same as `/meta`. |
+| `/delmeta` | Remove all your metadata tags. |
+| `/grant USER_ID` | Owner only. Give a user access to the bot. |
+| `/allow USER_ID` | Owner only. Same as `/grant`. |
+| `/deny USER_ID` | Owner only. Remove a user's access. |
+| `/users` | Owner only. Show who can use the bot. |
+
+## Configuration
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `TELEGRAM_API_ID` | Yes | - | API ID from my.telegram.org. |
+| `TELEGRAM_API_HASH` | Yes | - | API hash from my.telegram.org. |
+| `TELEGRAM_BOT_TOKEN` | Yes | - | Bot token from @BotFather. |
+| `MAX_FILE_SIZE_MB` | No | `2000` | Maximum file size in MB for each file. Allowed range: 1 to 2000. |
+| `OWNER_ID` | Yes | - | Your Telegram user ID. The owner always has access and can allow other users. |
+| `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
+| `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
+| `METADATA_FILE` | No | `data/metadata.json` | File that saves user metadata tags. |
+| `FFMPEG_BINARY` | No | ffmpeg on `PATH` or from `imageio-ffmpeg` | Path to the ffmpeg program used for metadata tags. |
+
+## Limits and notes
+
+- The bot downloads each file to a temporary folder and uploads it again. Renaming takes time and disk space, mostly for large files.
+- In a batch, the bot handles files 2 at a time. A long batch can take a long time.
+- Telegram bots can work with files up to 2000 MB with Pyrofork. Larger files are rejected.
+- Photos, stickers, voice messages and video notes have no changeable file name. The bot rejects them.
+- Thumbnail photos must be 200 KB or less. Telegram does not accept larger thumbnails.
+- Metadata tags need ffmpeg. `requirements.txt` includes `imageio-ffmpeg` for this. Adding tags rewrites the file once without re-encoding, so it needs time and temporary disk space about the size of the file. The bot sends the file without new tags if ffmpeg is missing or fails.
+- Metadata tags are saved in `data/metadata.json`. On cloud platforms the disk is temporary, so set the tags again after a redeploy unless you use a persistent disk.
+- Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
+- The bot uses one process. Do not run two copies with the same bot token.
+- The bot only works in private chats. It ignores group messages.
+- Only the owner and the users the owner allows can use the bot. Other users get a reply with their own user ID, so they can ask the owner for access.
+
+## Project layout
+
+```text
+bot.py                  Entry point
+rename_bot/access.py    Owner and allowed-user list
+rename_bot/app.py       App setup, health server and entry point
+rename_bot/batch.py     Episode number reading and naming format logic
+rename_bot/commands.py  Command handlers for /start, /help, /meta, /thumb and batches
+rename_bot/config.py    Environment settings
+rename_bot/filenames.py File name checks and cleanup
+rename_bot/flows.py     File and text handlers and single/batch rename flows
+rename_bot/metadata.py  User metadata tags and ffmpeg tagging
+rename_bot/state.py     Pending file queue and batch state
+rename_bot/thumbnails.py User thumbnail photos
+rename_bot/transfer.py  Download, tag and upload of files
+rename_bot/ui.py        Reply texts and progress messages
+tests/                  Unit tests for file names, batch naming, state, metadata and access
+```
+
+Run the tests with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Security
+
+- Do not share your bot token or API hash.
+- `.env` and session files are excluded from Git.
+- Set `OWNER_ID` to lock the bot to you. Use `/grant` to share it with other people.
