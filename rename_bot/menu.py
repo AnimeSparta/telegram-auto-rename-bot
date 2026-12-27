@@ -197,9 +197,9 @@ def thumb_text(has_thumbnail: bool) -> str:
 def caption_text() -> str:
     return (
         "<b>CAPTION</b>\n\n"
-        "I keep the caption of each file.\n"
-        "If the caption is the old file name, I change it to the new name.\n"
-        "To use a caption, write it in the caption of the file you send."
+        "I change the caption to the new file name.\n"
+        "If the caption shows the old file name, I replace it there.\n"
+        "If the file has no caption, I keep it without a caption."
     )
 
 
