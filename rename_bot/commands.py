@@ -269,3 +269,9 @@ def register_command_handlers(
             session.prompt_message_id if session else None,
         )
         await message.reply_text("Cancelled. Send a file or /batch when you are ready.")
+
+    @app.on_message(filters.regex(r"^/") & filters.private)
+    async def unknown_command(client: Client, message: Message) -> None:
+        if not await is_allowed(message):
+            return
+        await message.reply_text("Unknown command. Send /help to see the commands.")
