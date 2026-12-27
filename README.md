@@ -9,7 +9,7 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Queue: the bot renames 2 files at a time for each user. More files wait in a queue until a place is free.
 - Reads episode numbers from common file name patterns, with the batch position as a fallback.
 - Adds ` (2)`, ` (3)` and so on when two files get the same name.
-- Keeps the caption and updates the old file name in it to the new name.
+- Changes the caption to the new file name. If the caption shows the old file name, the bot replaces it there.
 - Optional custom thumbnail: set one photo with `/thumb` and the bot adds it to each renamed file.
 - Optional media metadata: set tags such as title, artist and comment with `/meta`. The bot writes them into each video or audio file it renames.
 - Start menu: `/start` shows a photo, your bot text and buttons for User Settings and your channel links.
@@ -195,7 +195,7 @@ The original files stay in the chat. Delete them yourself if you do not need the
 
 ### Caption
 
-The bot keeps the caption of the file. If the caption shows the old file name, the bot changes it to the new file name. For example, a caption `[S01 Ep-164] Gintama [720p]` for the file `[S01 Ep-164] Gintama [720p].mkv` becomes `[S01 Ep-164] Test [720p]` when you rename the file to `[S01 Ep-164] Test [720p].mkv`. A caption with no old file name stays the same.
+The bot changes the caption of the file to the new file name. If the caption shows the old file name, the bot replaces the old name there. For example, a caption `[S01 Ep-164] Gintama [720p]` for the file `[S01 Ep-164] Gintama [720p].mkv` becomes `[S01 Ep-164] Test [720p]` when you rename the file to `[S01 Ep-164] Test [720p].mkv`. If the caption shows other text, the bot uses the new file name without extension as the caption. This works for all file types, including PDF files. A file with no caption stays without a caption.
 
 ### Thumbnail
 
