@@ -152,7 +152,7 @@ Use the bot in a private chat.
 
 Send `/start` to open the main menu. The menu shows a photo, your title and description, the key features, the user info and the maintainer name. It has these buttons:
 
-- **User Settings** opens the settings screen. It lists the commands and has buttons for Auto Rename Format, Thumbnail, Caption, Metadata, Donate, Sequence and Home.
+- **User Settings** opens the settings screen. It lists the commands and has buttons for Auto Rename Format, Thumbnail, Caption, File Type, Metadata, Donate, Sequence and Home.
 - **Updates**, **Support**, **About** and **Developer** open your links. `About` opens an info screen when `ABOUT_URL` is empty.
 
 Set the menu texts and links in `.env` or in your host settings. See the configuration table below. If you do not set a link, its button opens a short info screen instead.
@@ -196,6 +196,21 @@ The original files stay in the chat. Delete them yourself if you do not need the
 ### Caption
 
 The bot changes the caption of the file to the new file name. If the caption shows the old file name, the bot replaces the old name there. For example, a caption `[S01 Ep-164] Gintama [720p]` for the file `[S01 Ep-164] Gintama [720p].mkv` becomes `[S01 Ep-164] Test [720p]` when you rename the file to `[S01 Ep-164] Test [720p].mkv`. If the caption shows other text, the bot uses the new file name without extension as the caption. This works for all file types, including PDF files. A file with no caption stays without a caption.
+
+### File type
+
+You can choose how the bot sends your renamed files:
+
+1. Send `/filetype` or tap **User Settings > File Type** in the menu.
+2. Choose one of these:
+
+| Setting | Result |
+| --- | --- |
+| `auto` | Keep the type you send. A video stays a video. A file stays a file. This is the default. |
+| `file` | Send every renamed file as a file (document). |
+| `media` | Send a file with a video extension (for example `.mkv` or `.mp4`) as a video, and a file with an audio extension (for example `.mp3`) as audio. |
+
+You can also send `/filetype file`, `/filetype media` or `/filetype auto`. The setting is saved for your account in `data/output_modes.json`. It works for single files and batches. If Telegram cannot play a file as media, the bot sends it as a file instead. This setting does not change the file data or the file extension.
 
 ### Thumbnail
 
@@ -286,6 +301,7 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `/cancel` | Stop the current rename or clear the open batch. |
 | `/thumb` | Set or show your thumbnail photo. |
 | `/delthumb` | Remove your thumbnail. |
+| `/filetype` | Show your file type setting. Send `/filetype file`, `/filetype media` or `/filetype auto` to change it. |
 | `/meta` | Show or set media metadata tags. Example: `/meta title={name} | artist=Sparta` |
 | `/metadata` | Same as `/meta`. |
 | `/delmeta` | Remove all your metadata tags. |
@@ -309,6 +325,7 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `ACCESS_FILE` | No | `data/allowed_users.json` | File that saves the user IDs the owner allows. |
 | `THUMBNAIL_DIR` | No | `data/thumbnails` | Folder that saves user thumbnail photos. |
 | `METADATA_FILE` | No | `data/metadata.json` | File that saves user metadata tags. |
+| `OUTPUT_FILE` | No | `data/output_modes.json` | File that saves each user's file type setting. |
 | `DATABASE_CHANNEL_ID` | No | - | Channel that gets a copy of each renamed file. Use a channel ID or `@channelusername`. Add the bot as an admin. |
 | `FFMPEG_BINARY` | No | ffmpeg on `PATH` or from `imageio-ffmpeg` | Path to the ffmpeg program used for metadata tags. |
 | `BOT_PHOTO` | No | - | Photo on the `/start` menu. Use a URL or a local file path. |
