@@ -1,10 +1,11 @@
 """Per-user file type for renamed files: auto, file (document) or media."""
 from __future__ import annotations
 
-import json
 import logging
 import os
-from pathlib import Path
+from typing import Any
+
+from .storage import FileJsonStore, JsonStore
 
 log = logging.getLogger(__name__)
 
@@ -69,8 +70,12 @@ def resolve_kind(mode: str, kind: str, file_name: str) -> str:
 class OutputModeStore:
     """Per-user file type setting, saved to a JSON file."""
 
-    def __init__(self, path: str | os.PathLike[str] | None) -> None:
-        self._path = Path(path) if path else None
+    def __init__(
+        self,
+        path: str | os.PathLike[str] | None,
+        store: JsonStore | None = None,
+    ) -> None:
+        self._store = store or FileJsonStore(path, "output mode file")
         self._modes: dict[int, str] = {}
         self._load()
 
@@ -88,15 +93,11 @@ class OutputModeStore:
         return chosen
 
     def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log.warning("Could not read the output mode file: %s", self._path)
+        raw: Any = self._store.load()
+        if raw is None:
             return
         if not isinstance(raw, dict):
-            log.warning("The output mode file has a wrong format: %s", self._path)
+            log.warning("The file type settings have a wrong format.")
             return
         for raw_user, raw_mode in raw.items():
             try:
@@ -108,20 +109,7 @@ class OutputModeStore:
                 self._modes[user_id] = mode
 
     def _save(self) -> None:
-        if self._path is None:
-            return
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            data = {
-                str(user_id): mode for user_id, mode in sorted(self._modes.items())
-            }
-            text = json.dumps(data, indent=2) + "\n"
-            temp_path = self._path.with_name(self._path.name + ".tmp")
-            temp_path.write_text(text, encoding="utf-8")
-            os.replace(temp_path, self._path)
-        except OSError:
-            log.warning(
-                "Could not save the output mode file: %s. The new setting is "
-                "in memory only and will be lost on restart.",
-                self._path,
-            )
+        data = {
+            str(user_id): mode for user_id, mode in sorted(self._modes.items())
+        }
+        self._store.save(data)

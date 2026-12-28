@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
-from pathlib import Path
+from typing import Any
+
+from .storage import FileJsonStore, JsonStore
 
 log = logging.getLogger(__name__)
 
@@ -12,12 +13,18 @@ class AccessStore:
     """Who may use the bot: the owner and the users the owner allows.
 
     The owner always has access. Other users start with no access. The
-    allowed user IDs are saved to a JSON file so they survive restarts.
+    allowed user IDs are saved to a JSON file or to MongoDB so they survive
+    restarts.
     """
 
-    def __init__(self, owner_id: int, path: str | os.PathLike[str] | None) -> None:
+    def __init__(
+        self,
+        owner_id: int,
+        path: str | os.PathLike[str] | None,
+        store: JsonStore | None = None,
+    ) -> None:
         self._owner_id = owner_id
-        self._path = Path(path) if path else None
+        self._store = store or FileJsonStore(path, "access file")
         self._users: set[int] = set()
         self._load()
 
@@ -51,32 +58,15 @@ class AccessStore:
         return True
 
     def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log.warning("Could not read the access file: %s", self._path)
+        raw: Any = self._store.load()
+        if raw is None:
             return
         if not isinstance(raw, list):
-            log.warning("The access file has a wrong format: %s", self._path)
+            log.warning("The access list has a wrong format.")
             return
         for value in raw:
             if isinstance(value, int) and value > 0 and value != self._owner_id:
                 self._users.add(value)
 
     def _save(self) -> None:
-        if self._path is None:
-            return
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            text = json.dumps(sorted(self._users), indent=2) + "\n"
-            temp_path = self._path.with_name(self._path.name + ".tmp")
-            temp_path.write_text(text, encoding="utf-8")
-            os.replace(temp_path, self._path)
-        except OSError:
-            log.warning(
-                "Could not save the access file: %s. The new access list is in "
-                "memory only and will be lost on restart.",
-                self._path,
-            )
+        self._store.save(sorted(self._users))

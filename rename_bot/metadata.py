@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 import shutil
 import subprocess
-from pathlib import Path
+from typing import Any
+
+from .storage import FileJsonStore, JsonStore
 
 log = logging.getLogger(__name__)
 
@@ -108,8 +109,12 @@ def expand_metadata(tags: dict[str, str], final_name: str) -> dict[str, str]:
 class MetadataStore:
     """Per-user media tags, saved to a JSON file."""
 
-    def __init__(self, path: str | os.PathLike[str] | None) -> None:
-        self._path = Path(path) if path else None
+    def __init__(
+        self,
+        path: str | os.PathLike[str] | None,
+        store: JsonStore | None = None,
+    ) -> None:
+        self._store = store or FileJsonStore(path, "metadata file")
         self._tags: dict[int, dict[str, str]] = {}
         self._load()
 
@@ -145,15 +150,11 @@ class MetadataStore:
         return True
 
     def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log.warning("Could not read the metadata file: %s", self._path)
+        raw: Any = self._store.load()
+        if raw is None:
             return
         if not isinstance(raw, dict):
-            log.warning("The metadata file has a wrong format: %s", self._path)
+            log.warning("The metadata tags have a wrong format.")
             return
         for raw_user, raw_tags in raw.items():
             try:
@@ -173,23 +174,10 @@ class MetadataStore:
                 self._tags[user_id] = tags
 
     def _save(self) -> None:
-        if self._path is None:
-            return
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            data = {
-                str(user_id): tags for user_id, tags in sorted(self._tags.items())
-            }
-            text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
-            temp_path = self._path.with_name(self._path.name + ".tmp")
-            temp_path.write_text(text, encoding="utf-8")
-            os.replace(temp_path, self._path)
-        except OSError:
-            log.warning(
-                "Could not save the metadata file: %s. The new tags are in "
-                "memory only and will be lost on restart.",
-                self._path,
-            )
+        data = {
+            str(user_id): tags for user_id, tags in sorted(self._tags.items())
+        }
+        self._store.save(data)
 
 
 def find_ffmpeg() -> str | None:
