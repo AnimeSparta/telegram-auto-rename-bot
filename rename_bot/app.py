@@ -17,6 +17,7 @@ from .config import ConfigError, Settings, load_settings
 from .flows import register_rename_flows
 from .menu import load_menu_settings, register_menu_handlers
 from .metadata import MetadataStore
+from .output import OutputModeStore
 from .shortener import (
     AccessPassStore,
     ShortenerStore,
@@ -111,6 +112,7 @@ def create_app(settings: Settings) -> Client:
     access = AccessStore(settings.owner_id, settings.access_file)
     thumbs = ThumbnailStore(settings.thumbnail_dir)
     metadata = MetadataStore(settings.metadata_file)
+    outputs = OutputModeStore(settings.output_file)
     menu = load_menu_settings()
     shortener_env = load_shortener_settings()
     shortener_store = ShortenerStore(shortener_env, shortener_env.settings_file)
@@ -204,6 +206,7 @@ def create_app(settings: Settings) -> Client:
         access=access,
         thumbs=thumbs,
         metadata=metadata,
+        outputs=outputs,
         queue=queue,
         batches=batches,
         locks=locks,
@@ -216,6 +219,7 @@ def create_app(settings: Settings) -> Client:
         access=access,
         thumbs=thumbs,
         metadata=metadata,
+        outputs=outputs,
         queue=queue,
         batches=batches,
         active_renames=active_renames,
@@ -237,6 +241,7 @@ def create_app(settings: Settings) -> Client:
         access=access,
         thumbs=thumbs,
         metadata=metadata,
+        outputs=outputs,
         max_mb=settings.max_file_size_mb,
         has_access=has_access,
     )

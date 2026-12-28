@@ -15,6 +15,7 @@ class ConfigError(ValueError):
 DEFAULT_ACCESS_FILE = "data/allowed_users.json"
 DEFAULT_THUMBNAIL_DIR = "data/thumbnails"
 DEFAULT_METADATA_FILE = "data/metadata.json"
+DEFAULT_OUTPUT_FILE = "data/output_modes.json"
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Settings:
     access_file: str = DEFAULT_ACCESS_FILE
     thumbnail_dir: str = DEFAULT_THUMBNAIL_DIR
     metadata_file: str = DEFAULT_METADATA_FILE
+    output_file: str = DEFAULT_OUTPUT_FILE
     database_channel_id: int | str = ""
 
     @property
@@ -89,6 +91,10 @@ def load_settings() -> Settings:
     if not metadata_file:
         metadata_file = DEFAULT_METADATA_FILE
 
+    output_file = os.getenv("OUTPUT_FILE", DEFAULT_OUTPUT_FILE).strip()
+    if not output_file:
+        output_file = DEFAULT_OUTPUT_FILE
+
     database_channel_id = _database_channel_id()
 
     return Settings(
@@ -100,6 +106,7 @@ def load_settings() -> Settings:
         access_file=access_file,
         thumbnail_dir=thumbnail_dir,
         metadata_file=metadata_file,
+        output_file=output_file,
         database_channel_id=database_channel_id,
     )
 
