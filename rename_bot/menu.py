@@ -131,6 +131,7 @@ def settings_text(menu: MenuSettings) -> str:
         "• <code>/batch</code> — Setup auto rename template\n"
         "• <code>/done</code> — Send the naming format\n"
         "• <code>/thumb</code> — Set your thumbnail\n"
+        "• <code>/filetype</code> — Send files as a file or as media\n"
         "• <code>/metadata</code> — Configure video/audio metadata\n"
         "• <code>/help</code> — Full help"
     )
@@ -200,6 +201,54 @@ def caption_text() -> str:
         "I change the caption to the new file name.\n"
         "If the caption shows the old file name, I replace it there.\n"
         "If the file has no caption, I keep it without a caption."
+    )
+
+
+def filetype_text(mode: str) -> str:
+    from .output import MODE_AUTO, MODE_DOCUMENT, MODE_MEDIA
+
+    names = {
+        MODE_AUTO: "Auto (keep the type you send)",
+        MODE_DOCUMENT: "File (document)",
+        MODE_MEDIA: "Media (video or audio)",
+    }
+    current = names.get(mode, names[MODE_AUTO])
+    return (
+        "<b>FILE TYPE</b>\n\n"
+        f"Current setting: {current}\n\n"
+        "Auto - I keep the type you send. A video stays a video. "
+        "A file stays a file.\n"
+        "File - I send every renamed file as a file (document).\n"
+        "Media - I send a file with a video or audio extension as media, "
+        "so you can play it in Telegram.\n\n"
+        "If Telegram cannot play a file as media, I send it as a file.\n"
+        "Tap a button below to change the setting, or send "
+        "<code>/filetype auto</code>, <code>/filetype file</code> "
+        "or <code>/filetype media</code>."
+    )
+
+
+def filetype_keyboard():
+    from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from .output import MODE_AUTO, MODE_DOCUMENT, MODE_MEDIA
+
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("Auto", callback_data=f"menu:filetype:{MODE_AUTO}"),
+                InlineKeyboardButton(
+                    "File", callback_data=f"menu:filetype:{MODE_DOCUMENT}"
+                ),
+                InlineKeyboardButton(
+                    "Media", callback_data=f"menu:filetype:{MODE_MEDIA}"
+                ),
+            ],
+            [
+                InlineKeyboardButton("Back", callback_data="menu:settings"),
+                InlineKeyboardButton("Home", callback_data="menu:home"),
+            ],
+        ]
     )
 
 
@@ -287,10 +336,13 @@ def settings_keyboard(menu: MenuSettings):
             InlineKeyboardButton("Caption", callback_data="menu:caption"),
         ],
         [
+            InlineKeyboardButton("File Type", callback_data="menu:filetype"),
             InlineKeyboardButton("Metadata", callback_data="menu:meta"),
-            _link_button("Donate", menu.donate_url, "menu:donate"),
         ],
-        [_link_button("Sequence", menu.sequence_url, "menu:sequence")],
+        [
+            _link_button("Donate", menu.donate_url, "menu:donate"),
+            _link_button("Sequence", menu.sequence_url, "menu:sequence"),
+        ],
         [InlineKeyboardButton("Home", callback_data="menu:home")],
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -329,6 +381,7 @@ def register_menu_handlers(
     access,
     thumbs,
     metadata,
+    outputs,
     max_mb: int,
     has_access=None,
 ) -> None:
@@ -419,6 +472,17 @@ def register_menu_handlers(
             markup = back_keyboard()
         elif screen == "caption":
             text, markup = caption_text(), back_keyboard()
+        elif screen.startswith("filetype"):
+            _, _, choice = data.partition(":filetype")
+            choice = choice.lstrip(":")
+            if choice:
+                from .output import normalize_mode
+
+                mode = normalize_mode(choice)
+                if mode is not None:
+                    outputs.set(user.id, mode)
+            text = filetype_text(outputs.mode_for(user.id))
+            markup = filetype_keyboard()
         elif screen == "meta":
             text = meta_text(metadata.tags_for(user.id))
             markup = back_keyboard()
