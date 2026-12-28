@@ -16,7 +16,9 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
-from pathlib import Path
+from typing import Any
+
+from .storage import FileJsonStore, JsonStore
 
 log = logging.getLogger(__name__)
 
@@ -279,11 +281,14 @@ class ShortenerStore:
     """
 
     def __init__(
-        self, env_settings: ShortenerSettings, path: str | None = None
+        self,
+        env_settings: ShortenerSettings,
+        path: str | None = None,
+        store: JsonStore | None = None,
     ) -> None:
         self._env = env_settings
         chosen = path if path is not None else env_settings.settings_file
-        self._path = Path(chosen) if chosen else None
+        self._store = store or FileJsonStore(chosen, "shortener settings file")
         self._override: dict[str, str] | None = None
         self._load()
 
@@ -313,30 +318,15 @@ class ShortenerStore:
 
     def reset(self) -> ShortenerSettings:
         self._override = None
-        if self._path is not None:
-            try:
-                self._path.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError:
-                log.warning(
-                    "Could not remove the shortener settings file: %s",
-                    self._path,
-                )
+        self._store.delete()
         return self.current()
 
     def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log.warning("Could not read the shortener settings file: %s", self._path)
+        raw: Any = self._store.load()
+        if raw is None:
             return
         if not isinstance(raw, dict):
-            log.warning(
-                "The shortener settings file has a wrong format: %s", self._path
-            )
+            log.warning("The shortener settings have a wrong format.")
             return
         api_url = raw.get("api_url")
         api_key = raw.get("api_key", "")
@@ -347,20 +337,7 @@ class ShortenerStore:
             }
 
     def _save(self) -> None:
-        if self._path is None:
-            return
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            text = json.dumps(self._override or {}, indent=2) + "\n"
-            temp_path = self._path.with_name(self._path.name + ".tmp")
-            temp_path.write_text(text, encoding="utf-8")
-            os.replace(temp_path, self._path)
-        except OSError:
-            log.warning(
-                "Could not save the shortener settings file: %s. "
-                "The change is in memory only and will be lost on restart.",
-                self._path,
-            )
+        self._store.save(self._override or {})
 
 
 class AccessPassStore:
@@ -369,8 +346,12 @@ class AccessPassStore:
     The file maps a Telegram user ID to the end time of the pass in seconds.
     """
 
-    def __init__(self, path: str | os.PathLike[str] | None) -> None:
-        self._path = Path(path) if path else None
+    def __init__(
+        self,
+        path: str | os.PathLike[str] | None,
+        store: JsonStore | None = None,
+    ) -> None:
+        self._store = store or FileJsonStore(path, "access pass file")
         self._passes: dict[int, float] = {}
         self._load()
 
@@ -415,17 +396,11 @@ class AccessPassStore:
         return True
 
     def _load(self) -> None:
-        if self._path is None or not self._path.is_file():
-            return
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            log.warning("Could not read the access pass file: %s", self._path)
+        raw: Any = self._store.load()
+        if raw is None:
             return
         if not isinstance(raw, dict):
-            log.warning(
-                "The access pass file has a wrong format: %s", self._path
-            )
+            log.warning("The access passes have a wrong format.")
             return
         for key, value in raw.items():
             try:
@@ -441,24 +416,11 @@ class AccessPassStore:
                 self._passes[user_id] = float(value)
 
     def _save(self) -> None:
-        if self._path is None:
-            return
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            data = {
-                str(user_id): int(expires)
-                for user_id, expires in sorted(self._passes.items())
-            }
-            text = json.dumps(data, indent=2) + "\n"
-            temp_path = self._path.with_name(self._path.name + ".tmp")
-            temp_path.write_text(text, encoding="utf-8")
-            os.replace(temp_path, self._path)
-        except OSError:
-            log.warning(
-                "Could not save the access pass file: %s. The new passes are "
-                "in memory only and will be lost on restart.",
-                self._path,
-            )
+        data = {
+            str(user_id): int(expires)
+            for user_id, expires in sorted(self._passes.items())
+        }
+        self._store.save(data)
 
 
 class VerifyTokenStore:

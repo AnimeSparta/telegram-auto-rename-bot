@@ -30,6 +30,8 @@ class Settings:
     metadata_file: str = DEFAULT_METADATA_FILE
     output_file: str = DEFAULT_OUTPUT_FILE
     database_channel_id: int | str = ""
+    mongodb_uri: str = ""
+    mongodb_db: str = ""
 
     @property
     def max_file_size_bytes(self) -> int:
@@ -96,6 +98,8 @@ def load_settings() -> Settings:
         output_file = DEFAULT_OUTPUT_FILE
 
     database_channel_id = _database_channel_id()
+    mongodb_uri = os.getenv("MONGODB_URI", "").strip()
+    mongodb_db = os.getenv("MONGODB_DB", "").strip()
 
     return Settings(
         api_id=api_id,
@@ -108,6 +112,8 @@ def load_settings() -> Settings:
         metadata_file=metadata_file,
         output_file=output_file,
         database_channel_id=database_channel_id,
+        mongodb_uri=mongodb_uri,
+        mongodb_db=mongodb_db,
     )
 
 
