@@ -38,6 +38,7 @@ from .state import (
     PendingFile,
     PendingQueue,
 )
+from .storage import Storage
 from .thumbnails import ThumbnailStore
 from .ui import _help_text
 
@@ -109,13 +110,32 @@ def create_app(settings: Settings) -> Client:
     batches = BatchStore()
     locks = _UserLocks()
     active_renames = _ActiveRenames()
-    access = AccessStore(settings.owner_id, settings.access_file)
-    thumbs = ThumbnailStore(settings.thumbnail_dir)
-    metadata = MetadataStore(settings.metadata_file)
-    outputs = OutputModeStore(settings.output_file)
+    storage = Storage(settings.mongodb_uri, settings.mongodb_db)
+    if storage.is_mongo:
+        log.info("Settings are saved in MongoDB.")
+    access = AccessStore(
+        settings.owner_id,
+        settings.access_file,
+        store=storage.store("allowed_users", settings.access_file, "access list"),
+    )
+    thumbs = ThumbnailStore(settings.thumbnail_dir, storage=storage)
+    metadata = MetadataStore(
+        settings.metadata_file,
+        store=storage.store("metadata", settings.metadata_file, "metadata tags"),
+    )
+    outputs = OutputModeStore(
+        settings.output_file,
+        store=storage.store("output_modes", settings.output_file, "file type settings"),
+    )
     menu = load_menu_settings()
     shortener_env = load_shortener_settings()
-    shortener_store = ShortenerStore(shortener_env, shortener_env.settings_file)
+    shortener_store = ShortenerStore(
+        shortener_env,
+        shortener_env.settings_file,
+        store=storage.store(
+            "shortener", shortener_env.settings_file, "shortener settings"
+        ),
+    )
     shortener_now = shortener_store.current()
     if shortener_now.enabled:
         log.info(
@@ -126,7 +146,10 @@ def create_app(settings: Settings) -> Client:
         log.info(
             "Shortener access is off. Only the owner and granted users have access."
         )
-    passes = AccessPassStore(shortener_env.pass_file)
+    passes = AccessPassStore(
+        shortener_env.pass_file,
+        store=storage.store("access_passes", shortener_env.pass_file, "access passes"),
+    )
     tokens = VerifyTokenStore()
     help_text = _help_text(settings.max_file_size_mb)
     owner_help_text = _help_text(settings.max_file_size_mb, is_owner=True)
@@ -302,6 +325,9 @@ def main() -> None:
 
     _use_longer_network_timeouts()
     _start_health_server()
-    app = create_app(settings)
+    try:
+        app = create_app(settings)
+    except ConfigError as exc:
+        raise SystemExit(f"Configuration error: {exc}") from exc
     log.info("Starting Telegram auto rename bot...")
     app.run()
