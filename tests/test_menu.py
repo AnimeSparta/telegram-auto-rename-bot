@@ -10,6 +10,7 @@ from rename_bot.menu import (
     about_text,
     caption_text,
     donate_text,
+    filetype_text,
     format_text,
     home_text,
     link_missing_text,
@@ -109,7 +110,9 @@ class MenuTextTests(unittest.TestCase):
 
     def test_settings_text_lists_commands_and_sequence(self):
         text = settings_text(MenuSettings())
-        for command in ("/batch", "/done", "/thumb", "/metadata", "/help"):
+        for command in (
+            "/batch", "/done", "/thumb", "/filetype", "/metadata", "/help"
+        ):
             self.assertIn(command, text)
         self.assertIn("{episode:02}", text)
         self.assertIn("HELP &amp; COMMANDS", text)
@@ -135,6 +138,11 @@ class MenuTextTests(unittest.TestCase):
 
     def test_caption_text(self):
         self.assertIn("caption", caption_text().lower())
+
+    def test_filetype_text_shows_modes(self):
+        self.assertIn("Auto", filetype_text("auto"))
+        self.assertIn("File (document)", filetype_text("document"))
+        self.assertIn("Media (video or audio)", filetype_text("media"))
 
     def test_meta_text_shows_tags_or_empty_state(self):
         empty = meta_text({})
@@ -196,6 +204,7 @@ class MenuKeyboardTests(unittest.TestCase):
                 "Auto Rename Format",
                 "Thumbnail",
                 "Caption",
+                "File Type",
                 "Metadata",
                 "Donate",
                 "Sequence",
@@ -206,6 +215,7 @@ class MenuKeyboardTests(unittest.TestCase):
         self.assertEqual(by_label["Auto Rename Format"].callback_data, "menu:format")
         self.assertEqual(by_label["Thumbnail"].callback_data, "menu:thumb")
         self.assertEqual(by_label["Caption"].callback_data, "menu:caption")
+        self.assertEqual(by_label["File Type"].callback_data, "menu:filetype")
         self.assertEqual(by_label["Metadata"].callback_data, "menu:meta")
         self.assertEqual(by_label["Donate"].url, "https://t.me/donate")
         self.assertEqual(by_label["Sequence"].url, "https://t.me/SequenceProBot")
