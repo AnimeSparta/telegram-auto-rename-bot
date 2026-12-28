@@ -35,6 +35,12 @@ def _help_text(max_mb: int, is_owner: bool = False) -> str:
         "Send a photo with /thumb as the caption. Or reply /thumb to a photo.\n"
         "I add this thumbnail to each file I rename.\n"
         "Send /delthumb to remove it.\n\n"
+        "File type:\n"
+        "Send /filetype to choose how I send your files.\n"
+        "auto - keep the type you send.\n"
+        "file - send every file as a file (document).\n"
+        "media - send video and audio files as media.\n"
+        "You can also tap User Settings > File Type.\n\n"
         "Metadata:\n"
         "Send /meta to add tags inside your video or audio files.\n"
         "Example: /meta title={name} | artist=Sparta\n"
@@ -44,7 +50,7 @@ def _help_text(max_mb: int, is_owner: bool = False) -> str:
         "Send /meta alone to see your tags. Send /delmeta to remove all.\n\n"
         f"Maximum file size: {max_mb} MB per file.\n"
         "Commands: /batch, /done, /cancel, /thumb, /delthumb, "
-        "/meta, /delmeta, /help."
+        "/filetype, /meta, /delmeta, /help."
     )
     if is_owner:
         text += (

@@ -9,8 +9,9 @@ from pyrogram import Client, filters
 from pyrogram.types import Message
 
 from .access import AccessStore
-from .menu import MenuSettings, send_home
+from .menu import MenuSettings, filetype_text, send_home
 from .metadata import InvalidMetadata, MetadataStore, parse_metadata_text
+from .output import normalize_mode
 from .shortener import (
     VPLINK_API_URL,
     AccessPassStore,
@@ -39,6 +40,7 @@ def register_command_handlers(
     access: AccessStore,
     thumbs: ThumbnailStore,
     metadata: MetadataStore,
+    outputs,
     queue: PendingQueue,
     batches: BatchStore,
     active_renames,
@@ -302,6 +304,26 @@ def register_command_handlers(
             return
         saved = metadata.update(user_id, changes)
         await message.reply_text(_metadata_status_text(saved, saved=True))
+
+    @app.on_message(filters.command("filetype") & filters.private)
+    async def manage_filetype(client: Client, message: Message) -> None:
+        if not await is_allowed(message):
+            return
+        user_id = message.from_user.id
+        args = message.command[1:]
+        if args:
+            mode = normalize_mode(args[0])
+            if mode is None:
+                await message.reply_text(
+                    "Send auto, file or media.\n"
+                    "Examples: /filetype file, /filetype media, /filetype auto"
+                )
+                return
+            outputs.set(user_id, mode)
+        text = filetype_text(outputs.mode_for(user_id))
+        if args:
+            text = "File type saved.\n\n" + text
+        await message.reply_text(text)
 
     @app.on_message(filters.command("batch") & filters.private)
     async def start_batch(client: Client, message: Message) -> None:
