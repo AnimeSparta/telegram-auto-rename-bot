@@ -21,7 +21,8 @@ A small Telegram bot that renames files. Send one file, or send a batch and give
 - Access control: the owner and granted users always have access. The owner can give access to other users with `/grant` (or `/allow`) and remove it with `/deny`. Set `SHORTENER_ENABLED=false` to keep the bot private.
 - Works in private chats.
 - Handles files up to 2000 MB each. You can set a lower limit.
-- No database. Open batches, queued files and pending files are kept in memory.
+- Optional MongoDB storage: set `MONGODB_URI` to save the bot settings in MongoDB. Without it, the bot saves settings in JSON files.
+- Open batches, queued files and pending files are kept in memory.
 
 ## Requirements
 
@@ -143,6 +144,22 @@ The repo has a `Dockerfile` and a `Procfile`.
 - The bot saves user thumbnails in `data/thumbnails`. This folder is on the temporary disk on cloud platforms. Set `THUMBNAIL_DIR` to a path on a persistent disk to keep thumbnails after a redeploy.
 - Renaming uses temporary disk space in `/tmp`. The disk is temporary on all these platforms. For files near 2000 MB, choose an instance or dyno with enough disk. You can also set `MAX_FILE_SIZE_MB` to a lower value.
 - The repo is private. Connect your GitHub account to the platform so it can read the repo.
+- On hosts with a temporary disk, set `MONGODB_URI` to keep settings in MongoDB. See MongoDB storage below.
+
+### MongoDB storage (optional)
+
+By default the bot saves its settings in JSON files. On hosts with a temporary disk, the bot forgets these settings after a restart or redeploy. To keep them, connect a free MongoDB Atlas database:
+
+1. Create a free cluster at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
+2. Create a database user with a username and password.
+3. In **Network Access**, add an IP address. Use `0.0.0.0/0` if your host does not give a fixed IP address.
+4. Copy the connection string. It looks like `mongodb+srv://user:password@cluster0.example.mongodb.net/`.
+5. Set `MONGODB_URI` to the connection string in your host settings. Keep it secret.
+6. Restart the bot.
+
+When `MONGODB_URI` is set, the bot saves these items in one MongoDB database: allowed users, metadata tags, file type settings, shortener settings, access passes and thumbnails. The default database name is `telegram_auto_rename_bot`. Set `MONGODB_DB` to use another name.
+
+The bot still downloads and uploads the files to rename through the host. MongoDB only stores the small settings data.
 
 ## Use
 
@@ -220,7 +237,7 @@ You can set one custom thumbnail for all files you rename:
 2. The bot saves the photo as your thumbnail. The photo file must be 200 KB or less.
 3. Each file the bot sends has this thumbnail. This works for documents, videos, audio files and animations.
 
-Send `/thumb` alone to see if a thumbnail is set. Send `/delthumb` to remove it. On cloud platforms the disk is temporary, so set the thumbnail again after a redeploy unless you use a persistent disk.
+Send `/thumb` alone to see if a thumbnail is set. Send `/delthumb` to remove it. On cloud platforms the disk is temporary, so set the thumbnail again after a redeploy unless you use a persistent disk or MongoDB storage.
 
 ### Metadata
 
@@ -255,7 +272,7 @@ As the owner, set the shortener from the bot chat. You do not need to change hos
 2. Send `/shortener` to check the settings. The bot hides most of the key.
 3. Send `/delshortener` to turn the short link off. The bot is private again.
 
-You can also set another shortener: send `/setshortener LINK_TEMPLATE YOUR_API_KEY`. The bot saves your choice in `data/shortener.json`, and the choice overrides the host settings. On hosts with a temporary disk, set it again after a redeploy. To keep the bot private with host settings only, set `SHORTENER_ENABLED=false`.
+You can also set another shortener: send `/setshortener LINK_TEMPLATE YOUR_API_KEY`. The bot saves your choice in `data/shortener.json`, and the choice overrides the host settings. On hosts with a temporary disk, set it again after a redeploy unless you use MongoDB storage. To keep the bot private with host settings only, set `SHORTENER_ENABLED=false`.
 
 How it works for other users:
 
@@ -265,7 +282,7 @@ How it works for other users:
 4. The bot gives the user a pass for 12 hours and shows the menu.
 5. After the pass ends, the user must open a new short link.
 
-You can change the hours with `SHORTENER_HOURS`. You can change how long a short link stays valid with `SHORTENER_TOKEN_MINUTES`. The pass is saved in `data/access_passes.json`.
+You can change the hours with `SHORTENER_HOURS`. You can change how long a short link stays valid with `SHORTENER_TOKEN_MINUTES`. The pass is saved in `data/access_passes.json` or in MongoDB when `MONGODB_URI` is set.
 
 To use your own shortener, set `SHORTENER_API_URL` to a URL template with `{url}` for the link to shorten and `{key}` for `SHORTENER_API_KEY`. Examples:
 
@@ -347,6 +364,8 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 | `BOT_USERNAME` | No | Bot username from Telegram | Bot username for the access link. |
 | `ACCESS_PASS_FILE` | No | `data/access_passes.json` | File that saves active access passes. |
 | `SHORTENER_SETTINGS_FILE` | No | `data/shortener.json` | File that saves the shortener that the owner sets with `/setshortener`. |
+| `MONGODB_URI` | No | - | MongoDB connection string. When set, the bot saves its settings in MongoDB instead of JSON files. |
+| `MONGODB_DB` | No | `telegram_auto_rename_bot` | MongoDB database name used with `MONGODB_URI`. |
 
 ## Limits and notes
 
@@ -356,7 +375,7 @@ Leave `DATABASE_CHANNEL_ID` empty to turn this off. Do not use the same chat as 
 - Photos, stickers, voice messages and video notes have no changeable file name. The bot rejects them.
 - Thumbnail photos must be 200 KB or less. Telegram does not accept larger thumbnails.
 - Metadata tags need ffmpeg. `requirements.txt` includes `imageio-ffmpeg` for this. Adding tags rewrites the file once without re-encoding, so it needs time and temporary disk space about the size of the file. The bot sends the file without new tags if ffmpeg is missing or fails.
-- Metadata tags are saved in `data/metadata.json`. On cloud platforms the disk is temporary, so set the tags again after a redeploy unless you use a persistent disk.
+- Metadata tags are saved in `data/metadata.json`. On cloud platforms the disk is temporary, so set the tags again after a redeploy unless you use a persistent disk or MongoDB storage.
 - Open batches, queued files and pending rename state are in memory. A restart clears them, so start again after a restart.
 - The bot makes the database channel copy after it sends the file to the user. Telegram copies the file on its side, so the bot does not download or upload it again. Check that the bot is an admin in the channel, or the copy fails and only the user gets the file.
 - The bot uses one process. Do not run two copies with the same bot token.
@@ -378,6 +397,7 @@ rename_bot/menu.py     /start menu, user settings screen and buttons
 rename_bot/metadata.py  User metadata tags and ffmpeg tagging
 rename_bot/shortener.py Short link access passes and one-time tokens
 rename_bot/state.py     Pending file queue and batch state
+rename_bot/storage.py   JSON file or MongoDB storage for settings
 rename_bot/thumbnails.py User thumbnail photos
 rename_bot/transfer.py  Download, tag and upload of files
 rename_bot/ui.py        Reply texts and progress messages
