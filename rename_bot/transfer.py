@@ -11,6 +11,7 @@ from pyrogram.types import Message
 
 from .filenames import caption_for_rename, temp_extension
 from .metadata import apply_metadata, expand_metadata, supports_metadata
+from .output import resolve_kind
 from .ui import (
     _ProgressBoard,
     _database_caption,
@@ -63,6 +64,7 @@ async def _download_and_send(
     key: str,
     thumbnail_path: str | None = None,
     metadata_tags: dict[str, str] | None = None,
+    output_mode: str = "auto",
     database_channel_id: int | str = "",
     user=None,
 ) -> None:
@@ -142,33 +144,16 @@ async def _download_and_send(
             "progress": _progress_callback(board, key, "Uploading", shown_name),
         }
 
-        if kind == "document":
-            sent = await client.send_document(document=str(downloaded), **common)
-        elif kind == "video":
-            sent = await client.send_video(
-                video=str(downloaded),
-                duration=media.duration or 0,
-                width=media.width or 0,
-                height=media.height or 0,
-                supports_streaming=True,
-                **common,
-            )
-        elif kind == "audio":
-            sent = await client.send_audio(
-                audio=str(downloaded),
-                duration=media.duration or 0,
-                performer=expanded_tags.get("artist") or media.performer,
-                title=expanded_tags.get("title") or media.title,
-                **common,
-            )
-        else:
-            sent = await client.send_animation(
-                animation=str(downloaded),
-                duration=media.duration or 0,
-                width=media.width or 0,
-                height=media.height or 0,
-                **common,
-            )
+        send_kind = resolve_kind(output_mode, kind, final_name or original_name)
+        sent = await _send_file(
+            client,
+            kind,
+            send_kind,
+            str(downloaded),
+            media,
+            expanded_tags,
+            common,
+        )
 
         if sent is None:
             raise RenameFailed(
@@ -185,10 +170,79 @@ async def _download_and_send(
                     final_name,
                     original_name,
                     user,
-                    kind,
+                    send_kind,
                     getattr(media, "file_size", 0) or 0,
                 ),
             )
+
+
+async def _send_file(
+    client: Client,
+    source_kind: str,
+    send_kind: str,
+    path: str,
+    media: object,
+    tags: dict[str, str],
+    common: dict,
+) -> object:
+    """Send the renamed file with the chosen Telegram file type.
+
+    When a user changes a file to media and Telegram rejects it, send it as
+    a document instead.
+    """
+    if send_kind == "document":
+        return await client.send_document(document=path, **common)
+    if send_kind == "video":
+        try:
+            return await client.send_video(
+                video=path,
+                duration=getattr(media, "duration", 0) or 0,
+                width=getattr(media, "width", 0) or 0,
+                height=getattr(media, "height", 0) or 0,
+                supports_streaming=True,
+                **common,
+            )
+        except Exception:
+            if source_kind != "document":
+                raise
+            log.warning(
+                "Could not send %s as a video. Sending it as a document.",
+                common.get("file_name"),
+            )
+            return await client.send_document(document=path, **common)
+    if send_kind == "audio":
+        try:
+            return await client.send_audio(
+                audio=path,
+                duration=getattr(media, "duration", 0) or 0,
+                performer=tags.get("artist") or getattr(media, "performer", None),
+                title=tags.get("title") or getattr(media, "title", None),
+                **common,
+            )
+        except Exception:
+            if source_kind != "document":
+                raise
+            log.warning(
+                "Could not send %s as an audio file. Sending it as a document.",
+                common.get("file_name"),
+            )
+            return await client.send_document(document=path, **common)
+    try:
+        return await client.send_animation(
+            animation=path,
+            duration=getattr(media, "duration", 0) or 0,
+            width=getattr(media, "width", 0) or 0,
+            height=getattr(media, "height", 0) or 0,
+            **common,
+        )
+    except Exception:
+        if source_kind != "document":
+            raise
+        log.warning(
+            "Could not send %s as an animation. Sending it as a document.",
+            common.get("file_name"),
+        )
+        return await client.send_document(document=path, **common)
 
 
 async def _log_to_database(
